@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <UserSecretsId>crave-district-api</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Composition root only: API references Application (via Infrastructure) and Infrastructure. -->
+    <ProjectReference Include="..\CraveDistrict.Infrastructure\CraveDistrict.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <!-- Design-time only: required by `dotnet ef` when the API is the startup project. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Swagger UI at /swagger in Development only (see UseApiPipeline). -->
+    <PackageReference Include="Swashbuckle.AspNetCore" />
+  </ItemGroup>
+</Project>

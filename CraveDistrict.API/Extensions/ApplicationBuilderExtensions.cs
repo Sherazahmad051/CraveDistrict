@@ -1,0 +1,40 @@
+using CraveDistrict.API.Hubs;
+using CraveDistrict.API.Middleware;
+using Microsoft.AspNetCore.SignalR;
+
+namespace CraveDistrict.API.Extensions;
+
+public static class ApplicationBuilderExtensions
+{
+    public static WebApplication UseApiPipeline(this WebApplication app)
+    {
+        app.UseMiddleware<GlobalExceptionMiddleware>();
+        app.UseExceptionHandler();
+        app.UseHttpsRedirection();
+        if (app.Environment.IsDevelopment())
+        {
+            app.UseSwagger();
+            app.UseSwaggerUI(o =>
+            {
+                o.SwaggerEndpoint("/swagger/v1/swagger.json", "Crave District API v1");
+                o.RoutePrefix = "swagger";
+            });
+        }
+        app.UseMiddleware<RequestLoggingMiddleware>();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseRateLimiter();
+        // Tell staff screens to reload, only after an order change has been saved.
+        app.Use(async (context, next) =>
+        {
+            await next();
+            var path = context.Request.Path;
+            if (HttpMethods.IsPost(context.Request.Method) && context.Response.StatusCode < 300 &&
+                (path.StartsWithSegments("/api/v1/orders") || path.StartsWithSegments("/api/v1/pos")))
+                await context.RequestServices.GetRequiredService<IHubContext<OrderHub>>().Clients.All.SendAsync("OrdersChanged");
+        });
+        app.MapControllers();
+        app.MapHub<OrderHub>("/hubs/orders");
+        return app;
+    }
+}
