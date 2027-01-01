@@ -199,4 +199,28 @@ public class BillingServiceTests
         Assert.Single(bill.Items);
         Assert.Null(await service.BillAsync("CD-NOPE"));
     }
+
+    [Fact]
+    public async Task Bill_includes_the_applied_discount()
+    {
+        var orders = new FakeOrderRepository();
+        var order = new Order
+        {
+            Id = 2, Number = "CD-260102-BBBB", IdempotencyKey = "key-000000000002", TrackingToken = "token-2",
+            CustomerName = "Sara", Phone = "03001234567", Type = OrderType.Takeaway,
+            Subtotal = 500, Tax = 0, DeliveryFee = 0, Total = 500,
+            Items = [new OrderItem { Name = "Zinger Burger", Variant = "Regular", Addons = "", Quantity = 1, UnitPrice = 500, LineTotal = 500 }]
+        };
+        order.ApplyDiscount("SAVE50", 50);
+        order.Pay(PaymentMethod.Cash, 500, "cashier-1");
+        orders.Orders.Add(order);
+        var service = new BillingService(orders, new FakeSettingsService());
+
+        var bill = await service.BillAsync(order.Number);
+
+        Assert.Equal("SAVE50", bill!.DiscountCode);
+        Assert.Equal(50, bill.DiscountAmount);
+        Assert.Equal(450, bill.Total);
+        Assert.Equal(50, bill.Change);
+    }
 }

@@ -17,6 +17,7 @@ export class PosStore {
   readonly lines = signal<PosLine[]>([]);
   readonly order = signal<PosOrderResult | null>(null);
   readonly tableNumber = signal('');
+  readonly discountCode = signal('');
   readonly busy = signal(false);
   readonly message = signal('');
   readonly lastPaid = signal('');
@@ -35,10 +36,17 @@ export class PosStore {
     this.key = crypto.randomUUID();
   }
 
+  setDiscount(code: string): void {
+    if (code === this.discountCode()) return;
+    this.discountCode.set(code);
+    this.key = crypto.randomUUID();
+  }
+
   create(): void {
     if (this.locked() || !this.lines().length) return;
     this.busy.set(true);
     const table = this.tableNumber().trim();
+    const discount = this.discountCode().trim();
     this.api.placePosOrder({
       type: table ? 'DineIn' : 'Takeaway',
       tableNumber: table || null,
@@ -48,6 +56,7 @@ export class PosStore {
         addonIds: line.addons.map(addon => Number(addon.id)),
         quantity: line.quantity,
       })),
+      discountCode: discount || null,
     }, this.key).subscribe({
       next: order => {
         this.order.set(order);
@@ -77,6 +86,7 @@ export class PosStore {
     this.order.set(null);
     this.key = crypto.randomUUID();
     this.tableNumber.set('');
+    this.discountCode.set('');
     this.busy.set(false);
   }
 

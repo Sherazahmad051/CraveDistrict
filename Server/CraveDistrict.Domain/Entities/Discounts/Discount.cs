@@ -3,7 +3,7 @@ using CraveDistrict.Domain.Enums;
 
 namespace CraveDistrict.Domain.Entities.Discounts;
 
-/// <summary>Promo code. The discounts feature is planned for a later phase.</summary>
+/// <summary>A promo code that customers can apply to an order subtotal.</summary>
 public class Discount : BaseEntity
 {
     public required string Code { get; set; }

@@ -71,6 +71,14 @@ public class DiscountService(IDiscountRepository discounts, IUnitOfWork unitOfWo
         return new DiscountValidationResult(true, discount.Code, amount, subtotal - amount, null);
     }
 
+    public async Task RedeemAsync(string code, CancellationToken ct = default)
+    {
+        var discount = await discounts.GetByCodeAsync(Normalize(code), ct);
+        if (discount is null || (discount.UsageLimit is { } limit && discount.TimesUsed >= limit)) return;
+        discount.TimesUsed++;
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+
     private static void Validate(DiscountInput input, string code)
     {
         if (code.Length is < 2 or > 40) throw new ArgumentException("Enter a promo code of 2 to 40 characters.");
@@ -91,5 +99,8 @@ public class DiscountService(IDiscountRepository discounts, IUnitOfWork unitOfWo
         new(false, code, 0, subtotal, message);
 
     private static DiscountDto Map(Discount d) =>
-        new(d.Id, d.Code, d.Type, d.Value, d.ValidFrom, d.ValidTo, d.MinOrder, d.UsageLimit, d.TimesUsed);
+        new(d.Id, d.Code, d.Type, d.Value, AsUtc(d.ValidFrom), AsUtc(d.ValidTo), d.MinOrder, d.UsageLimit, d.TimesUsed);
+
+    private static DateTime? AsUtc(DateTime? value) =>
+        value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
 }

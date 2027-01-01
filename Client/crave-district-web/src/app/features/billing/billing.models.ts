@@ -24,6 +24,8 @@ export interface Slip {
   createdAt: string;
   items: SlipItem[];
   subtotal?: number;
+  discountCode?: string | null;
+  discountAmount?: number;
   tax?: number;
   deliveryFee?: number;
   total?: number;

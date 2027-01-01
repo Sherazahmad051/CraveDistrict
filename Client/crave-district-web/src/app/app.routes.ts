@@ -68,7 +68,7 @@ export const routes: Routes = [
 
   area('admin', 'admin',
     () => import('./layouts/admin-layout/admin-layout').then(m => m.AdminLayout),
-    ['dashboard', 'products', 'categories', 'orders', 'customers', 'inventory', 'reports', 'users', 'settings']
+    ['dashboard', 'products', 'categories', 'orders', 'customers', 'discounts', 'inventory', 'reports', 'users', 'settings']
       .map((page): [string, string] => [page[0].toUpperCase() + page.slice(1), `/admin/${page}`]),
     [
       { path: '', pathMatch: 'full', redirectTo: 'products' },
@@ -81,6 +81,7 @@ export const routes: Routes = [
       adminScreen('reports', 'Reports', () => import('./features/admin/reports/admin-reports').then(m => m.AdminReports), 'reports.view'),
       adminScreen('orders', 'Orders', () => import('./features/admin/orders/admin-orders').then(m => m.AdminOrders), 'admin.access'),
       adminScreen('customers', 'Customers', () => import('./features/admin/customers/admin-customers').then(m => m.AdminCustomers), 'admin.access'),
+      adminScreen('discounts', 'Discounts', () => import('./features/admin/discounts/admin-discounts').then(m => m.AdminDiscounts), 'admin.access'),
       adminScreen('settings', 'Settings', () => import('./features/admin/settings/admin-settings').then(m => m.AdminSettings), 'settings.manage'),
     ]),
 

@@ -11,4 +11,10 @@ public interface IDiscountService
 
     /// <summary>Checks a promo code for a subtotal. Validation never consumes the code.</summary>
     Task<DiscountValidationResult> ValidateAsync(string code, decimal subtotal, CancellationToken ct = default);
+
+    /// <summary>
+    /// Counts one saved order against the code. Call only after the order is persisted, so a
+    /// repeated idempotency key does not consume the code twice. Does nothing once the usage limit is reached.
+    /// </summary>
+    Task RedeemAsync(string code, CancellationToken ct = default);
 }

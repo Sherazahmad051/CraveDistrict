@@ -16,6 +16,8 @@ public class Order : BaseEntity
     public string? Address { get; set; }
     public string? TableNumber { get; set; }
     public decimal Subtotal { get; set; }
+    public string? DiscountCode { get; private set; }
+    public decimal DiscountAmount { get; private set; }
     public decimal Tax { get; set; }
     public decimal DeliveryFee { get; set; }
     public decimal Total { get; set; }
@@ -24,6 +26,17 @@ public class Order : BaseEntity
     public List<OrderItem> Items { get; set; } = [];
     public List<OrderStatusHistory> History { get; set; } = [];
     public Payment? Payment { get; private set; }
+
+    /// <summary>Snapshots the promo code used for this order and reduces the total by the discount.</summary>
+    public void ApplyDiscount(string code, decimal amount)
+    {
+        if (string.IsNullOrWhiteSpace(code)) throw new ArgumentException("A discount needs a promo code.", nameof(code));
+        if (DiscountAmount > 0) throw new InvalidOperationException("A discount has already been applied to this order.");
+        if (amount <= 0 || amount > Subtotal) throw new ArgumentOutOfRangeException(nameof(amount), "The discount must be between zero and the subtotal.");
+        DiscountCode = code;
+        DiscountAmount = amount;
+        Total = Subtotal - amount + Tax + DeliveryFee;
+    }
 
     public void MoveTo(OrderStatus next, string userId)
     {

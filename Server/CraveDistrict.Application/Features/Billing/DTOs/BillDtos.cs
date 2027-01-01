@@ -13,6 +13,8 @@ public record BillDto(
     string Phone,
     IReadOnlyList<BillLineDto> Items,
     decimal Subtotal,
+    string? DiscountCode,
+    decimal DiscountAmount,
     decimal Tax,
     decimal DeliveryFee,
     decimal Total,

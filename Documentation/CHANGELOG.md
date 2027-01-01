@@ -1,4 +1,54 @@
 # Changelog
+## 2027-01-01 — Discount codes applied to orders, POS, bills and receipts
+- Domain/persistence: `Order` now stores a discount snapshot — nullable `DiscountCode` (max 40) and
+  non-null `DiscountAmount decimal(18,2)` (default 0) — with `Order.ApplyDiscount(code, amount)`
+  validating a non-empty code, a single discount per order and `0 < amount <= Subtotal`, and
+  recalculating `Total = Subtotal - DiscountAmount + Tax + DeliveryFee`. New EF migration
+  `20270101095707_AddOrderDiscount` applied to `CraveDistrictDb`; no pending model changes.
+- `OrderService.PlaceAsync` (now also injects `IDiscountService`) accepts an optional `discountCode`
+  via `PlaceOrder`/`PosOrder`: validates it with `IDiscountService.ValidateAsync` against the
+  server subtotal before saving (invalid code → `400` with the validation message and no order),
+  calculates tax on the discounted subtotal (delivery fee never discounted), snapshots the
+  discount, and calls the new `IDiscountService.RedeemAsync(code)` only after the order is saved
+  so a repeated `Idempotency-Key` does not count the code twice. Validation never consumes a code.
+- Additive response fields: `POST /api/v1/orders` returns `subtotal, discountCode, discountAmount`
+  alongside `number, token, total`; `POST /api/v1/pos/orders` returns `subtotal, discountCode,
+  discountAmount` alongside `number, total`; `GET /api/v1/tracking/{number}` returns `subtotal,
+  discountCode, discountAmount, total`; `GET /api/v1/orders` rows add `subtotal, discountCode,
+  discountAmount`; `GET /api/v1/print/receipt/{number}` and `GET /api/v1/billing/orders/{number}`
+  add `discountCode, discountAmount`.
+- `DiscountService` maps `ValidFrom`/`ValidTo` as UTC so the admin list returns `Z` timestamps for
+  local-time conversion in the browser. Discount code comment updated (no longer "planned").
+- Frontend: new `features/discounts/discount-api.ts` + `discount.models.ts`
+  (`POST /api/v1/discounts/validate`); checkout has a promo code box with Apply/Remove and Enter to
+  apply without submitting, resets the applied code when the cart subtotal changes, shows the
+  server estimate and sends the canonical `discountCode` on placement; `PosStore` has a
+  `discountCode` signal (rotates the idempotency key on change, cleared on reset), the POS ticket
+  has an optional promo input, the payment panel shows subtotal/discount and history rows show a
+  discount tag; receipt slip, tracking page and order/placed-order models show the discount.
+- New Admin Discounts screen at `/admin/discounts` (nav link after Customers, `admin.access`):
+  list, add, edit (prefills from the row), delete with confirmation; fields for code, type
+  (percentage/fixed), value, minimum order, usage limit and optional valid-from/valid-to in local
+  time converted to/from UTC; validation hints; follows the `AdminPage`/`ADMIN_FORM_STYLES` pattern.
+- Tests: Domain `OrderTests` +2 (discount snapshot/total and guards) = 14; Application
+  `OrderServiceTests` +5, `PosServiceTests` +1, `BillingServiceTests` +1 = 30; Infrastructure 5;
+  API integration `NewFeatureEndpointsTests` +2 (order with promo priced server-side and usage
+  counted once on retry; unknown code rejected) = 13. Total: 62 passing.
+- Verified: `dotnet build` 0 warnings/0 errors; 62/62 tests; `npm run build` zero warnings
+  (`admin-discounts` 5.81 kB lazy chunk); `has-pending-model-changes` clean. Live API checks:
+  create `' save10 '` → `SAVE10`, UTC dates in list, validate 10% of 1000 → 100/900, online order
+  subtotal 1060 → discount 106/total 954, same-key retry same order, tracking/list/receipt/bill
+  include discount, POS order 550 → 55/495 and cash 1000 → change 505, invalid code → `400 Promo
+  code not found.`, `timesUsed` = 2 after 2 orders + retry + validation, DELETE → 204; test rows
+  cleaned (seeded baseline restored) and CLI API stopped. Browser check on the Angular dev server:
+  applying `BROWSER10` at checkout via Enter showed `BROWSER10 saves Rs. 45. After discount: Rs.
+  405`, placing navigated to tracking showing `Discount (BROWSER10): - Rs. 45` and `Total: Rs. 405`
+  with cart cleared and no console errors. Docs updated (`PROJECT_STATUS`, `API_CONTRACT`,
+  `DATABASE_DESIGN`, `ARCHITECTURE`, `DECISIONS`, `FRONTEND_ARCHITECTURE`, `UI_UX_BLUEPRINT`,
+  `TESTING`, `PROJECT_ROADMAP`, `README`). Not yet checked: `/admin/discounts` and the POS promo
+  input in a signed-in browser session; known limitation: concurrent distinct orders can over-redeem
+  a limited-use code.
+
 ## 2026-12-31 — Environment binding, CORS and planned backend vertical slices
 - Bound the Angular environments to the local API: `src/environments/environment.ts` and
   `environment.prod.ts` now set `apiBaseUrl` and `hubBaseUrl` to `https://localhost:7100`.

@@ -1,6 +1,6 @@
 # Frontend Architecture (`Client/crave-district-web`)
 
-Last updated: 2026-12-31. Angular 22 standalone application, styled with Tailwind CSS v4 and
+Last updated: 2027-01-01. Angular 22 standalone application, styled with Tailwind CSS v4 and
 connected to the API at `https://localhost:7100` using the base URLs in
 `src/environments/environment*.ts` (the API allows `http://localhost:4200` through its `Frontend`
 CORS policy). The UI/UX brief lives in `UI_UX_BLUEPRINT.md`; backend contracts live in
@@ -16,7 +16,7 @@ CORS policy). The UI/UX brief lives in `UI_UX_BLUEPRINT.md`; backend contracts l
 | HTTP | `HttpClient` with functional interceptors; `httpResource` for GET resources; RxJS only around HTTP calls |
 | Real-time | `@microsoft/signalr` 10, one shared hub connection to `/hubs/orders` |
 | Change detection | `OnPush` everywhere, signals/computed for local state |
-| Tests | None in the client yet (planned; backend has 51 tests) |
+| Tests | None in the client yet (planned; backend has 62 tests) |
 
 ```powershell
 cd Client\crave-district-web
@@ -81,10 +81,12 @@ Client/crave-district-web/
 │       │   ├── billing/       billing.models.ts, receipts/receipt-slip, kot/kot-slip,
 │       │   │                  printing/print-slip
 │       │   ├── reports/       reports.ts (summary + bar lists)
-│       │   ├── admin/         admin-page.ts (base), dashboard, products, categories, orders,
-│       │   │                  customers, inventory, users, reports, settings; roles/ reserved
+│       │   ├── discounts/     discount-api.ts (validate promo code), discount.models.ts
+│       │   ├── admin/         admin-page.ts (base), dashboard, products, categories, orders
+│       │   │                  (placeholder), customers, discounts, inventory, users, reports,
+│       │   │                  settings; roles/ reserved
 │       │   ├── authentication/login/login.ts, register/register.ts (guidance, not routed)
-│       │   └── customers/, discounts/, inventory/, payments/ (reserved feature folders)
+│       │   └── customers/, inventory/, payments/ (reserved feature folders)
 │       └── shared/
 │           ├── ui/loaders/loading-state.ts   small loading text component
 │           ├── ui/buttons|inputs|modals|tables|pagination|dropdowns|badges/  reserved
@@ -144,7 +146,7 @@ memory.
 |---|---|---|
 | POS dashboard/billing/orders | `staffGuard`, `roleGuard(ROLE_GROUPS.pos, '/pos/login')` | Requires token and one of Administrator, Manager, Cashier |
 | Kitchen orders | `kitchenGuard`, `roleGuard(ROLE_GROUPS.kitchen, '/kitchen/login')` | Requires token and one of Administrator, Manager, Kitchen |
-| Admin screens | `adminGuard`, `roleGuard(ROLE_GROUPS.admin, '/admin/login')`, `permissionGuard(permission, '/admin/products')` | Requires token, Administrator/Manager, and screen permission: `catalog.manage` (products/categories), `users.manage` (users, Administrator only), `inventory.manage`, `reports.view` (dashboard/reports), `admin.access` (orders, customers), `settings.manage` (settings, Administrator only) |
+| Admin screens | `adminGuard`, `roleGuard(ROLE_GROUPS.admin, '/admin/login')`, `permissionGuard(permission, '/admin/products')` | Requires token, Administrator/Manager, and screen permission: `catalog.manage` (products/categories), `users.manage` (users, Administrator only), `inventory.manage`, `reports.view` (dashboard/reports), `admin.access` (orders, customers, discounts), `settings.manage` (settings, Administrator only) |
 | Print | `staffGuard` | Any signed-in staff; API enforces receipt vs KOT roles |
 | Public | none | Catalogue read, cart, checkout, tracking |
 
@@ -169,7 +171,7 @@ returns to the area login; it also toasts permission (`403`), offline (`0`) and 
 | `CatalogApi` | root | `categories`, `products` loaded by initializer; `bySlug`, `byId` | memory (reload fetches again) |
 | `CartStore` | root | cart lines, computed `items` (prices looked up from `CatalogApi`), `subtotal`, `count` | `localStorage` key `crave-cart`, validated on load, max 50 per line |
 | `OrderStore` | **Checkout component** (`providers: [OrderStore]`) | placement `sending`/`message`, payload hash and idempotency key, retry logic | per checkout visit; resets on success; cart cleared on success |
-| `PosStore` | root | ticket lines, server order result, table number, `busy`, `message`, `lastPaid`, idempotency key, computed `locked` | memory; survives POS navigation, resets after payment or “Leave unpaid and start new” |
+| `PosStore` | root | ticket lines, server order result, table number, optional `discountCode`, `busy`, `message`, `lastPaid`, idempotency key, computed `locked` | memory; survives POS navigation, resets after payment or “Leave unpaid and start new” |
 | `SignalRService` | root | single hub connection, connected signal, handler set | starts on first subscriber, stops after last |
 | `NotificationService` | root | toast queue | memory, auto-dismiss timers |
 | `LoadingService` | root | pending HTTP request count / active signal | memory |
@@ -181,13 +183,18 @@ Server reads use Angular's `httpResource` where the screen just needs GET state 
 `value()` and `reload()`, which keep loading/empty/error states explicit.
 
 ### Idempotency and pricing rules
-- Public checkout payload: `{ name, phone, type, address, lines: [{ productId, variantId, addonIds, quantity }] }`.
+- Public checkout payload: `{ name, phone, type, address, lines: [{ productId, variantId, addonIds, quantity }], discountCode }`.
   No prices are sent. Same JSON payload reuses the same `Idempotency-Key`; a changed payload
   produces a new UUID. Successful placement clears the cart, the attempt, and routes to tracking.
-- POS payload: `{ type: 'DineIn' | 'Takeaway', tableNumber, lines }` to `/api/v1/pos/orders`.
-  The key rotates on add/remove line and reset, not on a failed create, so retrying the unchanged
-  ticket returns the same order. Payment goes through `OrderApi.takePayment`; retrying an already
-  paid order returns the original change.
+  The optional promo code is previewed with `DiscountApi.validate(code, subtotal)` (server
+  estimate, tax/delivery excluded from the preview); the applied code is held in checkout state
+  via a `linkedSignal` keyed on `cart.subtotal()`, so any cart change drops it and the user must
+  apply again. The canonical (uppercased) code returned by the API is sent as `discountCode`;
+  the server re-validates and recalculates everything on placement.
+- POS payload: `{ type: 'DineIn' | 'Takeaway', tableNumber, lines, discountCode }` to
+  `/api/v1/pos/orders`. The key rotates on add/remove line, a changed promo code and reset, not on
+  a failed create, so retrying the unchanged ticket returns the same order. Payment goes through
+  `OrderApi.takePayment`; retrying an already paid order returns the original change.
 
 ### API endpoints used by the client
 
@@ -196,12 +203,13 @@ Server reads use Angular's `httpResource` where the screen just needs GET state 
 | `CatalogApi` | `GET /api/v1/categories`, `GET /api/v1/products?pageSize=100` |
 | `AuthService` | `POST /api/v1/auth/login` |
 | `OrderStore` / `OrderApi` | `POST /api/v1/orders` (Idempotency-Key), `POST /api/v1/pos/orders` (Idempotency-Key), `POST /api/v1/orders/{number}/status/{next}`, `POST /api/v1/pos/orders/{number}/payment` |
+| Checkout / POS promo | `DiscountApi.validate` → `POST /api/v1/discounts/validate` |
 | Tracking | `GET /api/v1/tracking/{number}?token=...` |
 | POS order history | `GET /api/v1/orders`, plus status/payment calls above |
 | Kitchen | `GET /api/v1/kitchen/orders`, status calls above, SignalR `/hubs/orders` (`OrdersChanged`) |
 | Print | `GET /api/v1/print/receipt/{number}`, `GET /api/v1/print/kot/{number}` |
 | Reports | `GET /api/v1/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD` |
-| Admin | `GET/POST/PUT /api/v1/admin/products`, `POST /api/v1/admin/categories`, `GET/POST /api/v1/admin/users`, `POST /api/v1/admin/users/{id}/active/{active}`, `GET/POST /api/v1/admin/inventory`, `POST /api/v1/admin/inventory/{id}/stock`, `GET /api/v1/categories`, `GET/POST/PUT/DELETE /api/v1/admin/customers`, `GET /api/v1/settings`, `PUT /api/v1/admin/settings` |
+| Admin | `GET/POST/PUT /api/v1/admin/products`, `POST /api/v1/admin/categories`, `GET/POST /api/v1/admin/users`, `POST /api/v1/admin/users/{id}/active/{active}`, `GET/POST /api/v1/admin/inventory`, `POST /api/v1/admin/inventory/{id}/stock`, `GET /api/v1/categories`, `GET/POST/PUT/DELETE /api/v1/admin/customers`, `GET/POST/PUT/DELETE /api/v1/admin/discounts`, `GET /api/v1/settings`, `PUT /api/v1/admin/settings` |
 
 All URLs go through `apiUrl()`/`hubUrl()` in `core/configuration/app-config.ts`; base URLs come
 from `environments/environment*.ts`. Do not hard-code hosts in feature code.
@@ -221,17 +229,25 @@ stops the new connection and ignores its result. In the kitchen, the subscriptio
   against the current product/variant/add-on lists so stale `localStorage` entries disappear.
 - `checkout/checkout.ts` validates with Reactive Forms (`required`, `maxLength(80)`, `phoneValidator`,
   delivery address required). `OrderStore` does the API call and holds all send/message state.
+  The promo box (`#promo`) validates through `DiscountApi`; **Apply**/Enter runs validation
+  without submitting the form, the applied state shows `CODE saves Rs. X. After discount: Rs. Y
+  (tax and delivery are added by the server).`, and **Remove** clears it. Editing or removing
+  cart lines changes `cart.subtotal()`, which resets the applied promo; the checkout shows the
+  API's message (for example `Promo code not found.`) when invalid.
 - `order-tracking` reads `orderNumber` and `token` query/route inputs with `httpResource`, exposing
-  loading/error/value and a Refresh button.
+  loading/error/value and a Refresh button; when `discountAmount` is present it shows
+  `Discount (CODE): - Rs. X` above the total.
 - `about` and `not-found` were added as part of this structure; every previous URL remains.
 
 ### POS
 `PosBilling` is the routed page at `/pos/billing` and composes presentational children:
 `PosTerminal` (search, extras, add variant), `PosCart` (ticket lines, remove-one),
-`PosCheckout` (table input + Create order) or `PosPayment` (total, cash/card, leave unpaid).
+`PosCheckout` (table input, optional promo code input + Create order) or `PosPayment` (total,
+`Subtotal … | CODE saves …` line when discounted, cash/card, leave unpaid).
 The page owns the F9 document key listener and the paid-print links. `PosOrders` at
-`/pos/orders` lists open orders from `GET /api/v1/orders` and calls `OrderApi.updateStatus` /
-`takePayment`. `PosDashboard` at `/pos/dashboard` is a shortcut/status page.
+`/pos/orders` lists open orders from `GET /api/v1/orders` (rows append a `CODE -Rs. X` tag when
+discounted) and calls `OrderApi.updateStatus` / `takePayment`. `PosDashboard` at
+`/pos/dashboard` is a shortcut/status page.
 
 ### Kitchen
 `OrderBoard` is the routed screen. `KitchenOrderDetails` renders one card and emits `advance`;
@@ -243,7 +259,9 @@ and the `PreparationStatus` badge. Only non-Ready cards show the action button.
 CSS (`@media print { .controls { display: none } }`, `@page { margin: 0 }`). `ReceiptSlip` and
 `KotSlip` are presentational children with their own monospace slip styles and width input in mm.
 `kind === 'receipt'` renders the receipt; every other kind follows the original app behaviour of
-fetching receipt data unless the kind is `kot` and rendering the KOT layout.
+fetching receipt data unless the kind is `kot` and rendering the KOT layout. `ReceiptSlip` prints
+a `Discount (CODE)  -amount` row between the subtotal and tax whenever the receipt payload has a
+non-zero `discountAmount` (the KOT does not show prices or discounts).
 
 ### Admin
 `AdminPage` is an undecorated abstract base providing `http`, `message` signal and `send(request,
@@ -254,6 +272,12 @@ done)` which sets “Saved.” and runs the reload callback on success, or surfa
 - `AdminUsers` (add user, enable/disable),
 - `AdminInventory` (add item, stock movement, history),
 - `AdminCustomers` (customer list, add form, delete via `/api/v1/admin/customers`),
+- `AdminDiscounts` at `/admin/discounts` (`admin.access`; nav link after Customers): lists promo
+  codes from `GET /api/v1/admin/discounts`; form for code, type (`Percentage`/`FixedAmount`),
+  value, minimum order, usage limit and optional valid-from/valid-to (`datetime-local` converted
+  to UTC ISO strings on save and back to local values when editing); Edit pre-fills the form with
+  an `editing` signal, Delete asks for `confirm()` first; shows usage `timesUsed / limit` and the
+  validation hints (percentage 1-100, one code per order, dates stored in UTC),
 - `AdminSettings` (restaurant name, address, phone, tax rate as a fraction, delivery fee and
   receipt width via `GET /api/v1/settings` + `PUT /api/v1/admin/settings`; Administrator only),
 - `AdminDashboard` / `AdminReports` (thin wrappers around the shared `Reports` component),
@@ -318,9 +342,17 @@ Manual/live checks (API running with seeded database):
 7. Admin forms show “Saved.”/API detail as appropriate; reports date range works.
 8. Admin Customers adds/lists/deletes a customer; Admin Settings saves profile, tax rate, delivery
    fee and receipt width and reloads the saved values (Administrator only).
+9. Checkout promo: enter a valid code and press Enter/Apply → server estimate appears (no form
+   submit); Place order → tracking shows the discount line and reduced total; an unknown code
+   shows the API message; changing the cart drops the applied code. Admin → Discounts (signed in
+   as Administrator/Manager) lists/adds/edits/deletes a code and its dates round-trip in local
+   time; POS Billing shows the promo input and the payment panel/history show the discount.
 
 ## 10. Known client gaps
-No Angular tests yet; Admin Orders and no admin Discounts screen yet; no shared UI primitive library beyond `LoadingState` and inline patterns;
-theme service is not exposed in the UI and dark tokens are not designed; images/fonts folders are
-empty; no offline/PWA support; no i18n; no route transition animations; no refresh-token/logout
-flow (API has neither yet). See `UI_UX_BLUEPRINT.md` section 13 and `PROJECT_ROADMAP.md`.
+No Angular tests yet; Admin Orders remains a placeholder; Admin Discounts and the POS promo input
+have not been browser-checked in a signed-in session (their APIs were verified live); promo codes
+apply at checkout/POS only (no cart-level discount code, deals or stacked discounts yet); no
+shared UI primitive library beyond `LoadingState` and inline patterns; theme service is not
+exposed in the UI and dark tokens are not designed; images/fonts folders are empty; no offline/PWA
+support; no i18n; no route transition animations; no refresh-token/logout flow (API has neither
+yet). See `UI_UX_BLUEPRINT.md` section 13 and `PROJECT_ROADMAP.md`.

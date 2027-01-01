@@ -68,8 +68,16 @@ Endpoints added on top of the original contract (details in `Documentation/API_C
 `/api/v1/admin/customers` CRUD/search (Administrator, Manager), `POST /api/v1/discounts/validate`
 (public) and `/api/v1/admin/discounts` CRUD (Administrator, Manager), and
 `GET /api/v1/billing/orders/{number}` (Administrator, Manager, Cashier). Saved settings drive
-tax/delivery pricing for new orders and the restaurant details/width on printed receipts; discounts
-are validated but not yet applied to order totals.
+tax/delivery pricing for new orders and the restaurant details/width on printed receipts.
+Promo codes are managed in Admin → Discounts (`/admin/discounts`), previewed with
+`POST /api/v1/discounts/validate`, and applied by the server on `POST /api/v1/orders` and
+`POST /api/v1/pos/orders` (optional `discountCode`): the order snapshots `discountCode` and
+`discountAmount`, tax is calculated on the discounted subtotal (delivery fee is never discounted),
+usage is counted once per saved order (an idempotent retry does not count again), and the
+discount appears in the order response, tracking, staff order list, bill and receipt. Existing
+orders/bills keep their stored snapshot when a code is edited or deleted. Known limitation:
+simultaneous distinct orders on the last use of a limited code can over-count (no conditional
+update yet).
 
 ```powershell
 cd Server
@@ -99,12 +107,15 @@ src/assets/        images, products, icons, fonts, branding
 ```
 Routes are lazy-loaded per area; the kitchen board receives `OrdersChanged` from `/hubs/orders`.
 The client keeps JWTs in memory, uses `Authorization: Bearer` only for `/api/*`, sends an
-`Idempotency-Key` on order creation, and never sends prices. Admin Customers and Admin Settings
-screens are wired to the API; Admin Orders is still a placeholder. See
+`Idempotency-Key` on order creation, and never sends prices. Checkout and POS accept an optional
+promo code that is validated on the server before and during order placement. Admin Customers,
+Admin Discounts and Admin Settings screens are wired to the API; Admin Orders is still a
+placeholder. See
 `Documentation/FRONTEND_ARCHITECTURE.md` for the full folder/state/data-flow map,
 `Documentation/UI_UX_BLUEPRINT.md` for the product UI/UX brief and `Documentation/PROJECT_ROADMAP.md`
 for what is built versus planned.
 
-The migration `20261231092459_InitialCreate` lives in
+The migrations `20261231092459_InitialCreate` and `20270101095707_AddOrderDiscount` (adds
+`Orders.DiscountCode` and `Orders.DiscountAmount`) live in
 `Server/CraveDistrict.Infrastructure/Persistence/Migrations`; the database is already migrated on
 this machine.

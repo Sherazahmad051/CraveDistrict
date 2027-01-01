@@ -10,6 +10,7 @@ export interface CheckoutDetails {
   phone: string;
   type: PublicOrderType;
   address: string;
+  discountCode?: string | null;
 }
 
 /**

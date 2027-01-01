@@ -38,9 +38,22 @@
 15. Expose planned schema through small vertical slices rather than leaving placeholders: Customers
     (CRUD/search), Discounts (admin CRUD + public validation) and Billing (read-only bill by order
     number). Payment writes stay in the POS payment endpoint and receipt/KOT rendering stays in
-    `PrintController`. Discount redemption/usage counting and order total changes are deliberately
-    deferred until checkout supports promo codes; `ProductImage`, modifiers and `KitchenTicket` stay
-    schema-ready without endpoints.
+    `PrintController`. `ProductImage`, modifiers and `KitchenTicket` stay schema-ready without
+    endpoints.
+16. Store an applied discount as a snapshot on the order (`Orders.DiscountCode`,
+    `Orders.DiscountAmount` through `Order.ApplyDiscount`), not as a link to the `Discount` row.
+    One code per order; the amount is calculated from the server-side subtotal, taken off before
+    tax, and the delivery fee is never discounted; `Total = Subtotal - DiscountAmount + Tax +
+    DeliveryFee`. `OrderService` validates the code through `IDiscountService.ValidateAsync`
+    before saving, and counts usage with `RedeemAsync` only after `TryAddAsync` succeeds, so a
+    repeated idempotency key returns the existing order without consuming the code twice and the
+    public validate endpoint never consumes it. Admin discount dates are mapped as UTC (`Z`) so
+    the Angular admin screen can convert to and from local `datetime-local` values while the API
+    still compares against UTC. Known limitation accepted for now: redemption is a plain increment
+    without a rowversion/conditional update on `Discount`, so concurrent distinct orders near a
+    usage limit can over-redeem by the number of simultaneous requests; sequential orders stop at
+    the limit. Fix with a conditional `UPDATE ... WHERE TimesUsed < UsageLimit` and an atomic
+    order+redemption transaction when concurrent counters matter.
 
 ## Risks
 - Scope is large for one developer: finish one phase before the next.

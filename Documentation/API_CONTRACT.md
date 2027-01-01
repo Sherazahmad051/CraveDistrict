@@ -19,15 +19,15 @@ server can call `https://localhost:7100` directly for both `/api/*` and `/hubs/o
 | GET | `/categories` | `200 [{ slug, name }]` ordered by `SortOrder`. |
 | GET | `/products?category=&search=&page=1&pageSize=24` | Active products. `page` is clamped to 1..10000 and `pageSize` to 1..100. Each item: `{ id, slug, name, description, category, featured, startingPrice, variants: [{ id, name, price }], addons: [{ id, name, price }] }`; variants sorted by price. |
 | GET | `/products/{slug}` | Same product shape; `404` when missing or inactive. |
-| POST | `/orders` | Header `Idempotency-Key` required, 16-64 chars. Body `{ name, phone, type, address?, tableNumber?, lines: [{ productId, variantId, addonIds, quantity }] }`; phone `03` + 9 digits; 1-50 lines; quantity 1-50. `200 { number, token, total }`; `400` for invalid/unavailable item, missing delivery address (`Delivery needs an address.`) or unknown type; `429` above 10 orders/minute/IP. Repeating the key returns the original order. |
-| GET | `/tracking/{number}?token=` | `200 { number, status, total }`; `404` for wrong number or token. |
+| POST | `/orders` | Header `Idempotency-Key` required, 16-64 chars. Body `{ name, phone, type, address?, tableNumber?, lines: [{ productId, variantId, addonIds, quantity }], discountCode? }`; phone `03` + 9 digits; 1-50 lines; quantity 1-50. `discountCode` is optional (max 40 chars, case-insensitive); an unknown/expired/used-up/below-minimum code returns `400` with the validation message (for example `Promo code not found.`) and saves nothing. `200 { number, token, subtotal, discountCode, discountAmount, total }`; `400` for invalid/unavailable item, missing delivery address (`Delivery needs an address.`), unknown type or invalid promo code; `429` above 10 orders/minute/IP. Repeating the key returns the original order and does not validate or redeem the code again. |
+| GET | `/tracking/{number}?token=` | `200 { number, status, subtotal, discountCode, discountAmount, total }`; `404` for wrong number or token. |
 
 ## Staff orders, POS and payments
 | Method | Route | Roles | Notes |
 |---|---|---|---|
-| GET | `/orders?page=1` | Administrator, Manager, Cashier, Kitchen | Newest first, 20 per page. Items: `{ number, status, type, createdAt, total, paid, items: [{ name, variant, addons, quantity }] }`. |
+| GET | `/orders?page=1` | Administrator, Manager, Cashier, Kitchen | Newest first, 20 per page. Items: `{ number, status, type, createdAt, subtotal, discountCode, discountAmount, total, paid, items: [{ name, variant, addons, quantity }] }`. |
 | POST | `/orders/{number}/status/{next}` | Administrator, Manager, Cashier, Kitchen | `204` on success, `404` unknown order, `409` invalid transition or concurrency conflict. Administrators/Managers may make any valid transition. Kitchen may only move to `Preparing` or `Ready`. Cashiers may make valid transitions except cancelling an order that is already `Preparing`. Others get `403`. |
-| POST | `/pos/orders` | Administrator, Manager, Cashier | Header `Idempotency-Key` required (16-64 chars). Body `{ type, tableNumber?, lines }` with the same line shape as online orders. Dine-in needs `tableNumber` (`400 Enter the table number.`); `Delivery` is rejected at the counter (`400 Delivery is not supported at the counter yet.`). `200 { number, total }`. |
+| POST | `/pos/orders` | Administrator, Manager, Cashier | Header `Idempotency-Key` required (16-64 chars). Body `{ type, tableNumber?, lines, discountCode? }` with the same line and `discountCode` rules as online orders. Dine-in needs `tableNumber` (`400 Enter the table number.`); `Delivery` is rejected at the counter (`400 Delivery is not supported at the counter yet.`); an invalid promo code returns `400` with the validation message. `200 { number, subtotal, discountCode, discountAmount, total }`. |
 | POST | `/pos/orders/{number}/payment` | Administrator, Manager, Cashier | Body `{ method: Cash | Card, tendered }`. `200 { change }`; `404` unknown order; `409` underpayment (`Amount received is less than the total.`) or cancelled order. Card ignores `tendered` and charges the exact total. Paying an already-paid order returns the original `change`. |
 
 `POST /orders` is also used for payment of online orders (same payment route).
@@ -36,7 +36,7 @@ server can call `https://localhost:7100` directly for both `/api/*` and `/hubs/o
 | Method | Route | Roles | Notes |
 |---|---|---|---|
 | GET | `/kitchen/orders` | Administrator, Manager, Kitchen | Active orders in `Confirmed`, `Preparing` or `Ready`, oldest first: `[{ number, status, type, tableNumber, createdAt, items: [{ name, variant, addons, quantity }] }]`. |
-| GET | `/print/receipt/{number}` | Administrator, Manager, Cashier | `200` receipt data `{ restaurant, address, phone, receiptWidthMm, number, type, tableNumber, createdAt, items: [{ name, variant, addons, quantity, unitPrice, lineTotal }], subtotal, tax, deliveryFee, total, payment: { id, method, tendered, change } }`; restaurant details come from saved settings (or configuration defaults); `404` unknown; `409 The order is not paid yet.` |
+| GET | `/print/receipt/{number}` | Administrator, Manager, Cashier | `200` receipt data `{ restaurant, address, phone, receiptWidthMm, number, type, tableNumber, createdAt, items: [{ name, variant, addons, quantity, unitPrice, lineTotal }], subtotal, discountCode, discountAmount, tax, deliveryFee, total, payment: { id, method, tendered, change } }`; restaurant details come from saved settings (or configuration defaults); `discountCode` is `null` and `discountAmount` is `0` when no discount applies; `404` unknown; `409 The order is not paid yet.` |
 | GET | `/print/kot/{number}` | Administrator, Manager, Cashier, Kitchen | `200 { number, type, tableNumber, createdAt, items: [{ name, variant, addons, quantity }] }`; `404` unknown. |
 
 ## Reports
@@ -83,18 +83,33 @@ errors return `400` ProblemDetails.
 | Method | Route | Roles | Notes |
 |---|---|---|---|
 | POST | `/discounts/validate` | Public | Body `{ code, subtotal }`; `200 { valid, code, discountAmount, newTotal, message }`. Codes are case-insensitive; checks validity window, usage limit and minimum order. Validation never consumes the code. |
-| GET | `/admin/discounts` | Administrator, Manager | `[{ id, code, type, value, validFrom, validTo, minOrder, usageLimit, timesUsed }]`, newest first. |
+| GET | `/admin/discounts` | Administrator, Manager | `[{ id, code, type, value, validFrom, validTo, minOrder, usageLimit, timesUsed }]`, newest first. `validFrom`/`validTo` are returned as UTC instants (`Z` suffix) or `null`. |
 | POST | `/admin/discounts` | Administrator, Manager | Body `{ code, type: Percentage|FixedAmount, value, validFrom?, validTo?, minOrder?, usageLimit? }`. Codes are trimmed/uppercased; `Percentage` value 1..100; duplicate code returns `400`. `204`. |
 | PUT | `/admin/discounts/{id:int}` | Administrator, Manager | Same body; updates the discount and keeps `timesUsed`. `204`. |
 | DELETE | `/admin/discounts/{id:int}` | Administrator, Manager | `204`; `400` unknown id. |
 
-Discounts are not applied to order totals or payments yet; redemption and usage counting arrive with
-the checkout discount step.
+### Applying discounts
+- `POST /orders` and `POST /pos/orders` accept one optional `discountCode`. The API validates it
+  against the server-computed subtotal (percentage or fixed amount, validity window, usage limit,
+  minimum order), applies it before tax (tax is calculated on the discounted subtotal; the delivery
+  fee is never discounted) and snapshots `discountCode`/`discountAmount` on the order. The order
+  response, tracking, staff order list, bill and receipt all expose the snapshot. Editing or
+  deleting a code later never changes existing orders.
+- `timesUsed` is incremented once per saved order, after the order is stored. A repeated
+  `Idempotency-Key` returns the original order without counting again; `POST /discounts/validate`
+  never consumes a code. An invalid code returns `400` with the validation message and no order
+  is created.
+- Known limitation: two distinct orders submitted at the same instant for a code close to its
+  usage limit can both be accepted and counted (redemption is not a database-conditional update
+  yet). Sequential orders stop at the limit.
+- Example: a 10% code on a subtotal of `1060.00` gives `discountAmount: 106.00`,
+  `total: 954.00` with zero tax and no delivery fee; validating the same code on `1000` returns
+  `{ "valid": true, "code": "SAVE10", "discountAmount": 100.00, "newTotal": 900.00, "message": null }`.
 
 ## Billing
 | Method | Route | Roles | Notes |
 |---|---|---|---|
-| GET | `/billing/orders/{number}` | Administrator, Manager, Cashier | `200` bill `{ number, status, type, tableNumber, createdAt, restaurant, address, phone, items: [{ name, variant, addons, quantity, unitPrice, lineTotal }], subtotal, tax, deliveryFee, total, paid, paymentMethod, tendered, change }`; works before and after payment; `404` unknown. |
+| GET | `/billing/orders/{number}` | Administrator, Manager, Cashier | `200` bill `{ number, status, type, tableNumber, createdAt, restaurant, address, phone, items: [{ name, variant, addons, quantity, unitPrice, lineTotal }], subtotal, discountCode, discountAmount, tax, deliveryFee, total, paid, paymentMethod, tendered, change }`; `discountCode` is `null` and `discountAmount` is `0` when no discount applies; works before and after payment; `404` unknown. |
 
 ## SignalR `/hubs/orders`
 - Hub requires a staff JWT with role Administrator, Manager, Cashier or Kitchen. Browsers pass the token
@@ -115,5 +130,5 @@ the checkout discount step.
 ## Planned work (not implemented)
 The `ProductImage`, `ModifierGroup`, `ModifierOption`, `OrderItemModifier` and `KitchenTicket` tables
 are schema-ready but have no endpoints. Planned but not exposed: auth refresh/logout,
-`orders/quote`, `orders/{id}`, deals, modifiers, applying discounts to orders/bills, split
+`orders/quote`, `orders/{id}`, deals, modifiers, applying multiple or stacked discounts, split
 payments/invoices, customer accounts/loyalty/order history, and `reports/sales|products`.

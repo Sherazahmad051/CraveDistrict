@@ -1,14 +1,45 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CraveDistrict.Domain.Entities.Catalog;
 using CraveDistrict.Domain.Entities.Discounts;
 using CraveDistrict.Domain.Enums;
+using CraveDistrict.Infrastructure.Persistence.Context;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CraveDistrict.API.IntegrationTests;
 
 public class NewFeatureEndpointsTests
 {
+    private static async Task<(Product Product, ProductVariant Variant)> SeedBurgerAsync(ApiFactory factory)
+    {
+        var variant = new ProductVariant { Name = "Regular", Price = 450 };
+        var product = new Product
+        {
+            Name = "Zinger Burger", Slug = "zinger-burger", Sku = "BRG-001",
+            Category = new Category { Name = "Burgers", Slug = "burgers", SortOrder = 1 },
+            Variants = [variant]
+        };
+        await factory.SeedAsync(db => db.Products.Add(product));
+        return (product, variant);
+    }
+
+    private static HttpRequestMessage PlaceOrderRequest(string key, int productId, int variantId, string? discountCode)
+    {
+        var body = new
+        {
+            name = "Ali", phone = "03001234567", type = "Takeaway",
+            lines = new[] { new { productId, variantId, addonIds = Array.Empty<int>(), quantity = 2 } },
+            discountCode
+        };
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/orders");
+        request.Headers.Add("Idempotency-Key", key);
+        request.Content = JsonContent.Create(body);
+        return request;
+    }
+
     [Fact]
     public async Task Settings_are_public_and_return_defaults_without_a_saved_row()
     {
@@ -79,5 +110,55 @@ public class NewFeatureEndpointsTests
 
         Assert.True(response.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.OK);
         Assert.Equal("http://localhost:4200", response.Headers.GetValues("Access-Control-Allow-Origin").Single());
+    }
+
+    [Fact]
+    public async Task Order_with_a_promo_code_is_priced_on_the_server_and_counts_usage_once()
+    {
+        await using var factory = new ApiFactory();
+        var (product, variant) = await SeedBurgerAsync(factory);
+        await factory.SeedAsync(db => db.Discounts.Add(new Discount { Code = "SAVE10", Type = DiscountType.Percentage, Value = 10 }));
+        using var client = factory.CreateClient();
+
+        using var request = PlaceOrderRequest("integration-discount-0001", product.Id, variant.Id, "save10");
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var number = json.RootElement.GetProperty("number").GetString()!;
+        var token = json.RootElement.GetProperty("token").GetString()!;
+        Assert.Equal(900, json.RootElement.GetProperty("subtotal").GetDecimal());
+        Assert.Equal("SAVE10", json.RootElement.GetProperty("discountCode").GetString());
+        Assert.Equal(90, json.RootElement.GetProperty("discountAmount").GetDecimal());
+        Assert.Equal(810, json.RootElement.GetProperty("total").GetDecimal());
+
+        using var tracking = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/tracking/{number}?token={token}"));
+        Assert.Equal(90, tracking.RootElement.GetProperty("discountAmount").GetDecimal());
+        Assert.Equal(810, tracking.RootElement.GetProperty("total").GetDecimal());
+
+        // The same key returns the same order and does not consume the code twice.
+        using var retry = PlaceOrderRequest("integration-discount-0001", product.Id, variant.Id, "save10");
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(retry)).StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(1, (await db.Discounts.SingleAsync()).TimesUsed);
+        Assert.Equal(1, await db.Orders.CountAsync());
+    }
+
+    [Fact]
+    public async Task Order_with_an_unknown_promo_code_is_rejected()
+    {
+        await using var factory = new ApiFactory();
+        var (product, variant) = await SeedBurgerAsync(factory);
+        using var client = factory.CreateClient();
+
+        using var request = PlaceOrderRequest("integration-discount-0002", product.Id, variant.Id, "NOPE");
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(0, await db.Orders.CountAsync());
     }
 }

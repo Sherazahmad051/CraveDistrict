@@ -1,9 +1,11 @@
+using CraveDistrict.Application.Features.Discounts.Services;
 using CraveDistrict.Application.Features.Orders.DTOs;
 using CraveDistrict.Application.Features.Orders.Services;
 using CraveDistrict.Application.Features.Payments.DTOs;
 using CraveDistrict.Application.Features.POS.DTOs;
 using CraveDistrict.Application.Features.POS.Services;
 using CraveDistrict.Domain.Entities.Catalog;
+using CraveDistrict.Domain.Entities.Discounts;
 using CraveDistrict.Domain.Enums;
 using Xunit;
 
@@ -11,10 +13,12 @@ namespace CraveDistrict.Application.Tests;
 
 public class PosServiceTests
 {
-    private static PosService Create(FakeOrderRepository? repository = null)
+    private static PosService Create(FakeOrderRepository? repository = null, FakeDiscountRepository? discounts = null)
     {
         repository ??= new FakeOrderRepository();
-        var orders = new OrderService(repository, new FakeProductRepository { Products = [Burger()] }, new FakeSettingsService(), new FixedClock());
+        var orders = new OrderService(repository, new FakeProductRepository { Products = [Burger()] },
+            new DiscountService(discounts ?? new FakeDiscountRepository(), new FakeUnitOfWork(), new FixedClock()),
+            new FakeSettingsService(), new FixedClock());
         return new PosService(orders, repository, new FakeCurrentUser());
     }
 
@@ -69,5 +73,22 @@ public class PosServiceTests
     {
         var service = Create();
         Assert.Null(await service.PayAsync("CD-NOPE", new PayRequest(PaymentMethod.Cash, 500), default));
+    }
+
+    [Fact]
+    public async Task Counter_order_applies_a_discount_code()
+    {
+        var discounts = new FakeDiscountRepository();
+        discounts.Add(new Discount { Code = "POS10", Type = DiscountType.Percentage, Value = 10 });
+        var service = Create(discounts: discounts);
+
+        var created = await service.CreateAsync(
+            new PosOrder(OrderType.Takeaway, null, [new OrderLine(1, 10, [], 1)], "pos10"), "idempotency-key-0002", default);
+
+        Assert.Equal(450, created.Subtotal);
+        Assert.Equal("POS10", created.DiscountCode);
+        Assert.Equal(45, created.DiscountAmount);
+        Assert.Equal(405, created.Total);
+        Assert.Equal(1, Assert.Single(discounts.Items).TimesUsed);
     }
 }

@@ -16,6 +16,9 @@ import type { TrackedOrder } from '../../orders/order.models';
       @else if (order.error()) { <p>Order could not be loaded.</p> }
       @else if (order.hasValue()) {
         <p class="my-4 text-2xl font-semibold text-ember">{{ order.value().status }}</p>
+        @if (order.value().discountAmount) {
+          <p class="text-sm">Discount ({{ order.value().discountCode }}): - Rs. {{ order.value().discountAmount | number }}</p>
+        }
         <p>Total: Rs. {{ order.value().total | number }}</p>
       }
       <button type="button" class="mt-4 rounded-full border px-6 py-3" (click)="order.reload()">Refresh</button>

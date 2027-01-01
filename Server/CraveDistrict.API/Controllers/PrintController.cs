@@ -24,7 +24,7 @@ public class PrintController(IOrderRepository orders, ISettingsService settings)
             o.Number, o.Type, o.TableNumber,
             CreatedAt = DateTime.SpecifyKind(o.CreatedAt, DateTimeKind.Utc),
             Items = o.Items.Select(i => new { i.Name, i.Variant, i.Addons, i.Quantity, i.UnitPrice, i.LineTotal }),
-            o.Subtotal, o.Tax, o.DeliveryFee, o.Total,
+            o.Subtotal, o.DiscountCode, o.DiscountAmount, o.Tax, o.DeliveryFee, o.Total,
             Payment = new { pay.Id, pay.Method, pay.Tendered, pay.Change }
         });
     }

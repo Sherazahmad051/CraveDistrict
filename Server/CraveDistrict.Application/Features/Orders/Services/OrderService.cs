@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using CraveDistrict.Application.Abstractions.Repositories;
 using CraveDistrict.Application.Common.Interfaces;
+using CraveDistrict.Application.Features.Discounts.DTOs;
+using CraveDistrict.Application.Features.Discounts.Interfaces;
 using CraveDistrict.Application.Features.Orders.DTOs;
 using CraveDistrict.Application.Features.Orders.Interfaces;
 using CraveDistrict.Application.Features.Settings.Interfaces;
@@ -12,6 +14,7 @@ namespace CraveDistrict.Application.Features.Orders.Services;
 public class OrderService(
     IOrderRepository orders,
     IProductRepository products,
+    IDiscountService discounts,
     ISettingsService settings,
     IDateTimeService clock) : IOrderService
 {
@@ -42,7 +45,16 @@ public class OrderService(
 
         var pricing = await settings.GetAsync(ct);
         var subtotal = items.Sum(i => i.LineTotal);
-        var tax = Math.Round(subtotal * pricing.TaxRate, 2, MidpointRounding.AwayFromZero);
+        DiscountValidationResult? promo = null;
+        if (!string.IsNullOrWhiteSpace(request.DiscountCode))
+        {
+            promo = await discounts.ValidateAsync(request.DiscountCode, subtotal, ct);
+            if (!promo.Valid) throw new ArgumentException(promo.Message ?? "This promo code is not valid.");
+        }
+
+        // Tax follows the discounted subtotal; the delivery fee is never discounted.
+        var discount = promo?.DiscountAmount ?? 0;
+        var tax = Math.Round((subtotal - discount) * pricing.TaxRate, 2, MidpointRounding.AwayFromZero);
         var fee = request.Type == OrderType.Delivery ? pricing.DeliveryFee : 0;
         var order = new Order
         {
@@ -52,7 +64,14 @@ public class OrderService(
             Address = request.Address?.Trim(), TableNumber = request.TableNumber,
             Items = items, Subtotal = subtotal, Tax = tax, DeliveryFee = fee, Total = subtotal + tax + fee
         };
-        if (await orders.TryAddAsync(order, ct)) return order;
+        if (promo is not null) order.ApplyDiscount(promo.Code, promo.DiscountAmount);
+
+        if (await orders.TryAddAsync(order, ct))
+        {
+            // Count the code only after the order is stored; a repeated key returns above without redeeming again.
+            if (promo is not null) await discounts.RedeemAsync(promo.Code, ct);
+            return order;
+        }
         return await orders.FindByKeyAsync(key, ct) ?? throw new InvalidOperationException("Order was not saved.");
     }
 }

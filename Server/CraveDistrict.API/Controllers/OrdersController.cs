@@ -21,7 +21,7 @@ public class OrdersController(IOrderService service, IOrderRepository orders, IC
         try
         {
             var order = await service.PlaceAsync(request, key, ct);
-            return Ok(new { order.Number, Token = order.TrackingToken, order.Total });
+            return Ok(new { order.Number, Token = order.TrackingToken, order.Subtotal, order.DiscountCode, order.DiscountAmount, order.Total });
         }
         catch (ArgumentException e) { return Problem(e.Message, statusCode: 400); }
     }
@@ -29,14 +29,14 @@ public class OrdersController(IOrderService service, IOrderRepository orders, IC
     [HttpGet("tracking/{number}")]
     public async Task<IActionResult> Track(string number, string token, CancellationToken ct) =>
         await orders.FindByNumberAsync(number, ct) is { } o && o.TrackingToken == token
-            ? Ok(new { o.Number, o.Status, o.Total })
+            ? Ok(new { o.Number, o.Status, o.Subtotal, o.DiscountCode, o.DiscountAmount, o.Total })
             : NotFound();
 
     [HttpGet("orders"), Authorize(Roles = "Administrator,Manager,Cashier,Kitchen")]
     public async Task<IActionResult> List(CancellationToken ct, int page = 1) =>
         Ok((await orders.ListAsync(page, ct)).Select(o => new
         {
-            o.Number, o.Status, o.Type, o.CreatedAt, o.Total, Paid = o.Payment != null,
+            o.Number, o.Status, o.Type, o.CreatedAt, o.Subtotal, o.DiscountCode, o.DiscountAmount, o.Total, Paid = o.Payment != null,
             Items = o.Items.Select(i => new { i.Name, i.Variant, i.Addons, i.Quantity })
         }));
 

@@ -16,7 +16,7 @@ public class POSController(IPosService pos) : ControllerBase
         try
         {
             var result = await pos.CreateAsync(request, key, ct);
-            return Ok(new { result.Number, result.Total });
+            return Ok(new { result.Number, result.Subtotal, result.DiscountCode, result.DiscountAmount, result.Total });
         }
         catch (ArgumentException e) { return Problem(e.Message, statusCode: 400); }
     }

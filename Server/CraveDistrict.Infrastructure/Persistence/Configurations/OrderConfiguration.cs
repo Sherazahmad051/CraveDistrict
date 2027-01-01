@@ -14,6 +14,8 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         b.HasIndex(x => new { x.Status, x.CreatedAt });
         b.Property(x => x.Number).HasMaxLength(30);
         b.Property(x => x.IdempotencyKey).HasMaxLength(64);
+        b.Property(x => x.DiscountCode).HasMaxLength(40);
+        b.Property(x => x.DiscountAmount).HasPrecision(18, 2);
         b.Property(x => x.RowVersion).IsRowVersion();
         b.HasMany(x => x.Items).WithOne().HasForeignKey(i => i.OrderId).OnDelete(DeleteBehavior.Cascade);
         b.HasMany(x => x.History).WithOne().HasForeignKey(h => h.OrderId).OnDelete(DeleteBehavior.Cascade);

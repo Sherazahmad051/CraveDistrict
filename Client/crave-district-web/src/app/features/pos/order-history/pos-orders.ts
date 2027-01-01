@@ -19,7 +19,7 @@ import type { OrderRow, PaymentMethod } from '../../orders/order.models';
       @else if (orders.hasValue()) {
         @for (o of orders.value(); track o.number) {
           <div class="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-white p-3">
-            <span class="flex-1">{{ o.number }} | {{ o.status }} | Rs. {{ o.total | number }} | {{ o.paid ? 'Paid' : 'Unpaid' }}</span>
+            <span class="flex-1">{{ o.number }} | {{ o.status }} | Rs. {{ o.total | number }} | {{ o.paid ? 'Paid' : 'Unpaid' }}@if (o.discountAmount) { | {{ o.discountCode }} -Rs. {{ o.discountAmount | number }} }</span>
             <a class="rounded border p-3" [routerLink]="['/print', 'kot', o.number]">Kitchen ticket</a>
             @if (o.paid) { <a class="rounded border p-3" [routerLink]="['/print', 'receipt', o.number]">Receipt</a> }
             @if (o.status === 'Pending') { <button type="button" class="rounded bg-mustard p-3" (click)="move(o, 'Confirmed')">Confirm</button> }

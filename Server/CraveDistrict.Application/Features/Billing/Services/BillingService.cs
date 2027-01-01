@@ -17,7 +17,7 @@ public class BillingService(IOrderRepository orders, ISettingsService settings) 
             DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc),
             restaurant.Name, restaurant.Address, restaurant.Phone,
             order.Items.Select(i => new BillLineDto(i.Name, i.Variant, i.Addons, i.Quantity, i.UnitPrice, i.LineTotal)).ToList(),
-            order.Subtotal, order.Tax, order.DeliveryFee, order.Total,
+            order.Subtotal, order.DiscountCode, order.DiscountAmount, order.Tax, order.DeliveryFee, order.Total,
             order.Payment is not null, order.Payment?.Method.ToString(), order.Payment?.Tendered, order.Payment?.Change);
     }
 }

@@ -32,6 +32,9 @@ import type { Slip } from '../billing.models';
       }
       <hr>
       <div class="row"><span>Subtotal</span><span>{{ slip().subtotal | number }}</span></div>
+      @if (slip().discountAmount) {
+        <div class="row"><span>Discount{{ slip().discountCode ? ' (' + slip().discountCode + ')' : '' }}</span><span>-{{ slip().discountAmount | number }}</span></div>
+      }
       <div class="row"><span>Tax</span><span>{{ slip().tax | number }}</span></div>
       <div class="row"><span>Delivery</span><span>{{ slip().deliveryFee | number }}</span></div>
       <div class="row"><strong>TOTAL Rs.</strong><strong>{{ slip().total | number }}</strong></div>

@@ -91,8 +91,8 @@ ember plus text or a label (never colour alone).
 | `/menu`, `/menu/:category` | Public | Searchable menu, category chips, product grid | Public | Current |
 | `/product/:slug` | Public | Size (variant), extras/add-ons, live price, add to cart | Public | Current |
 | `/cart` | Public | Quantity controls, line totals, subtotal, checkout link | Public | Current |
-| `/checkout` | Public | Name, phone, takeaway/delivery, address, place order | Public | Current |
-| `/track/:orderNumber?token=…` | Public | Status, total, refresh | Public with tracking token | Current |
+| `/checkout` | Public | Name, phone, takeaway/delivery, address, optional promo code (server validate + estimate), place order | Public | Current |
+| `/track/:orderNumber?token=…` | Public | Status, discount (when applied), total, refresh | Public with tracking token | Current |
 | `/about` | Public | Brand story, service modes, menu CTA | Public | Current |
 | `/pos/login` | POS | Staff sign-in for POS (also used by kitchen/admin logins) | Public | Current |
 | `/pos` → `/pos/billing` | POS | Default POS entry | Staff (Administrator, Manager, Cashier) | Current |
@@ -110,6 +110,7 @@ ember plus text or a label (never colour alone).
 | `/admin/dashboard`, `/admin/reports` | Admin | Reports summary with date range and bar lists | Administrator, Manager (`reports.view`) | Current (reports) |
 | `/admin/orders` | Admin | Dedicated order management screen | Administrator, Manager | Placeholder |
 | `/admin/customers` | Admin | Customer list, add customer, delete | Administrator, Manager (`admin.access`) | Current (baseline) |
+| `/admin/discounts` | Admin | Promo code list, add/edit/delete, validity window, usage limit/usage | Administrator, Manager (`admin.access`) | Current (baseline) |
 | `/admin/settings` | Admin | Restaurant profile, tax rate, delivery fee, receipt width | Administrator (`settings.manage`) | Current (baseline) |
 | `/print/:kind/:number` | None (print) | Receipt (`receipt`) or KOT (`kot`); back, 58/80mm, print | Any signed-in staff (API enforces kind roles) | Current |
 | `**` | Public | Friendly 404 with home link | Public | Current |
@@ -125,7 +126,7 @@ Routes not present in the earlier app and added with the target structure: `/abo
 | Public (`public-layout`) | Cream page, charcoal header/footer, sticky-feeling centered content | Brand wordmark → `/`; Home, Menu, Cart; active link ember/white | Tagline + About link |
 | POS (`pos-layout`) | Charcoal horizontal header with “POS” badge | Brand → `/`; Dashboard, Billing, Orders | None |
 | Kitchen (`kitchen-layout`) | Charcoal horizontal header with “Kitchen” badge | Brand → `/`; Orders | None |
-| Admin (`admin-layout`) | On tablet/desktop a 14rem charcoal sidebar on the left; stacks on mobile | Dashboard, Products, Categories, Orders, Customers, Inventory, Reports, Users, Settings | None |
+| Admin (`admin-layout`) | On tablet/desktop a 14rem charcoal sidebar on the left; stacks on mobile | Dashboard, Products, Categories, Orders, Customers, Discounts, Inventory, Reports, Users, Settings | None |
 | Print | No layout; white page, mono slip, controls hidden when printing | Back, 58mm, 80mm, Print | None |
 
 Areas are lazy-loaded. Navigation links come from route `data.links`; each layout receives them
@@ -142,9 +143,9 @@ Each screen below lists **goal**, **key elements**, **actions**, **states**, and
 | Home | Sell the brand and route to food. Hero with wordmark/tagline/View Menu; category pills; Featured grid; About teaser | View menu, pick category, open product, read About | Featured grid already has empty text. Planned: hero food image, deals strip, sticky mobile cart entry, richer loading skeleton |
 | Menu | Find food fast. Title, search input, scrollable category chips (All + categories), product grid | Search by name, switch category, open product | No-results text via grid. Planned: sort/filter (price, size), dietary tags, debounced API search, skeleton cards, real images |
 | Product details | Choose a configuration with confidence. Product name/description, Size radios, Extras checkboxes, live total on CTA | Choose size/extras, Add to cart → `/cart` | Missing product shows “Product not found” + menu link. Planned: image gallery, quantity stepper, notes, stock/unavailable state, breadcrumbs |
-| Cart | Review and adjust before paying. Lines with name, variant, extras, −/+ steppers, line total, remove, subtotal, Checkout | Change quantity, remove, go to checkout/menu | Empty state links to menu. Planned: promo/discount code (API not ready), clear-cart confirmation, upsell, persistent cart badge in header |
-| Checkout | Collect the minimum needed to fulfil a takeaway/delivery order. Name, phone, type, conditional address, subtotal, Place order, status line | Submit order (pay on receipt), retry after failure | Inline validation with message; Sending disables button; empty cart blocks form. Planned: order-type cards, delivery-fee/tax preview from quote API, address details, payment-method choice when online payment exists, autocomplete |
-| Order tracking | Reassure the guest. Order number, current status, total, Refresh | Refresh status | Loading / error / value states. Planned: visual timeline (`Pending → Confirmed → Preparing → Ready → Completed`), live updates, estimated time, item summary, support contact |
+| Cart | Review and adjust before paying. Lines with name, variant, extras, −/+ steppers, line total, remove, subtotal, Checkout | Change quantity, remove, go to checkout/menu | Empty state links to menu. Planned: clear-cart confirmation, upsell, persistent cart badge in header. Promo codes are entered at Checkout |
+| Checkout | Collect the minimum needed to fulfil a takeaway/delivery order. Name, phone, type, conditional address, subtotal, optional **Promo code** box (input + Apply, or Remove once applied; Enter applies without submitting), Place order, status line | Submit order (pay on receipt), retry after failure; apply/remove a promo code (validated on the server, estimate shows “CODE saves Rs. X. After discount: Rs. Y”, with a note that tax and delivery are added by the server) | Inline validation with message; Sending disables button; empty cart blocks form; invalid code shows the API message (`Promo code not found.`); the applied code is cleared when the cart subtotal changes. Planned: order-type cards, delivery-fee/tax preview from a quote API, address details, payment-method choice when online payment exists, autocomplete |
+| Order tracking | Reassure the guest. Order number, current status, discount line when applied (`Discount (CODE): - Rs. X`), total, Refresh | Refresh status | Loading / error / value states. Planned: visual timeline (`Pending → Confirmed → Preparing → Ready → Completed`), live updates, estimated time, item summary, support contact |
 | About | Humanise the restaurant. Brand story, dine-in/takeaway/delivery cards, menu CTA | View menu | Current static content. Planned: real address/hours/contact once restaurant settings exist |
 
 Shared states: the website must never show a dead end. Loading uses a visible “Loading…” status;
@@ -155,8 +156,8 @@ form. Login-required staff errors are handled inside the staff screens.
 | Screen | Goal and key elements | Actions | States / planned work |
 |---|---|---|---|
 | POS Dashboard | Orient the cashier. Billing and Orders shortcut cards; current ticket summary (unpaid order, items, or no open ticket) | Open Billing, open Orders | Current ticket persists because `PosStore` is root-provided. Planned: shift/open-ticket counts, cashier name, quick “resume last order” |
-| Billing / Terminal | Build an order and take payment without leaving the screen. Left: search + product cards with extras checkboxes and one button per variant. Right: ticket lines, remove-one, then either table number + Create order or, once created, total + cash input + Take cash / Paid by card / Leave unpaid | Search, tick extras, add variant, remove line, enter table (blank = takeaway), Create order (or **F9**), enter cash or mark card, start new, print receipt/KOT links after payment | Empty ticket says “Add products to start.”; search empty says “No products.”; disable add/remove while locked; busy state; status message for success/errors; last paid links. Planned: category tabs, quantity edit/void line, order notes, split payment, discounts, customer name, printer status, F2 new order / Esc close shortcuts |
-| Orders / History | Recover and progress open tickets. Refresh, list with number/status/total/paid; KOT link; receipt when paid; Confirm (Pending), Complete (Ready), Exact cash/Card when unpaid and not cancelled | Refresh, confirm, complete, take exact cash/card, print slips | Loading list handled by resource; error “Could not load orders. Sign in again.”; empty “No orders yet.”; action errors appear as `role="alert"`. Planned: pagination/infinite list (API is 20/page), filters by status/date/type, order detail drawer, search by number, reprint receipt after payment, saved payment result UX |
+| Billing / Terminal | Build an order and take payment without leaving the screen. Left: search + product cards with extras checkboxes and one button per variant. Right: ticket lines, remove-one, then either table number + optional promo code + Create order or, once created, total (plus `Subtotal … | CODE saves …` when discounted) + cash input + Take cash / Paid by card / Leave unpaid | Search, tick extras, add variant, remove line, enter table (blank = takeaway), optionally enter a promo code (validated by the server when the order is created; an invalid code shows the API detail and keeps the ticket open), Create order (or **F9**), enter cash or mark card, start new, print receipt/KOT links after payment | Empty ticket says “Add products to start.”; search empty says “No products.”; disable add/remove/create while locked; busy state; status message for success/errors; last paid links. Planned: category tabs, quantity edit/void line, order notes, split payment, customer name, printer status, F2 new order / Esc close shortcuts |
+| Orders / History | Recover and progress open tickets. Refresh, list with number/status/total/paid and a `CODE -Rs. X` tag when discounted; KOT link; receipt when paid; Confirm (Pending), Complete (Ready), Exact cash/Card when unpaid and not cancelled | Refresh, confirm, complete, take exact cash/card, print slips | Loading list handled by resource; error “Could not load orders. Sign in again.”; empty “No orders yet.”; action errors appear as `role="alert"`. Planned: pagination/infinite list (API is 20/page), filters by status/date/type, order detail drawer, search by number, reprint receipt after payment, saved payment result UX |
 
 POS keyboard targets: **/** focus search, **F2** new order, **F9** create order (currently wired),
 **Esc** close payment/dialog. Touch targets are at least 44px. Cash input accepts `0`; underpayment
@@ -179,7 +180,8 @@ bump/recall, kitchen-friendly dark mode, “unable to make item” note, printer
 ### 7.4 Print slips
 - `/print/receipt/:number` uses the receipt template: favicon, restaurant name/address/phone,
   receipt number, order number, date/time, type/table, item lines with unit and line totals,
-  subtotal, tax, delivery, total, payment method/tendered/change, thank-you line.
+  subtotal, discount row (`Discount (CODE)  -amount`) when applied, tax, delivery, total, payment
+  method/tendered/change, thank-you line.
 - `/print/kot/:number` uses the compact kitchen ticket: title, order number, date/time, type/table,
   item lines with variant/add-ons only.
 - Toolbar: Back, 58mm, 80mm, Print. Width switches the slip between 48mm and 72mm; print hides the
@@ -202,6 +204,7 @@ and a `role="status"` message line. Save success shows “Saved.”; failures sh
 | Dashboard / Reports | From/To date inputs, Show; three summary cards (Sales, Paid orders, Average order); four bar lists (Daily sales, Best sellers, Categories, Payment methods) | Administrator/Manager. Date default today in Pakistan time; error mentions dates and manager sign-in | Dedicated dashboard with KPI trend, export CSV/PDF, comparison ranges, charts library optional, empty-range guidance |
 | Orders | Placeholder page titled Orders | Route-guarded placeholder; order actions are available in POS → Orders | Build a dedicated admin order list/detail/status screen |
 | Customers | List customers (name, phone), add customer (name, phone), delete customer; validation detail shown in the status line | Administrator/Manager via `/api/v1/admin/customers`; duplicate phone returns `400 A customer with this phone already exists.`; empty list says “No customers yet.” | Search box, edit form, order history/loyalty, confirm before delete |
+| Discounts | Promo code form (code, type Percentage/Fixed amount, value, minimum order, usage limit, optional valid from/to in local time) with Add code / Update code / Cancel; list showing code, amount or %, minimum order, usage `used / limit`, validity dates, Edit and Delete; validation hints | Administrator/Manager via `/api/v1/admin/discounts`; codes are trimmed/uppercased; duplicate code and bad percentage show the API detail; Delete asks for confirmation; empty list says “No promo codes yet.” | Usage/search filters, enable/disable, bulk expiry, deal bundles; signed-in browser QA of the screen is still pending |
 | Settings | Restaurant name, address, phone, tax rate (fraction), delivery fee, receipt width (mm) form; Save settings reloads the saved row | Administrator only (`settings.manage`) via `GET /api/v1/settings` + `PUT /api/v1/admin/settings`; errors show API detail | Tax as percentage input helper, logo/branding upload, open/close hours, printer selection |
 
 ### 7.6 Authentication
@@ -223,9 +226,13 @@ and a `role="status"` message line. Save success shows “Saved.”; failures sh
 1. Home or Menu → open product → choose size/extras → **Add to cart**. Cart lines persist in
    `localStorage` (`crave-cart`) as ids/quantities only; prices are recomputed from the catalogue.
 2. Cart → review/adjust → **Checkout**.
-3. Enter name, phone (`^03\d{9}$`), takeaway/delivery, and address for delivery → **Place order**.
+3. Enter name, phone (`^03\d{9}$`), takeaway/delivery, and address for delivery. Optionally type a
+   promo code and press **Apply** (or Enter): the server validates it and the box shows the
+   estimated saving; **Remove** clears it, and changing the cart drops the applied code.
+   → **Place order**.
 4. While sending, the button is disabled and status reads “Sending…”. The payload is built with
-   product/variant/add-on ids and quantities; no price is sent.
+   product/variant/add-on ids and quantities plus the applied promo code; no price is sent, and the
+   server re-validates the code and recalculates the total.
 5. **Success:** cart clears, navigates to `/track/{number}?token=…`. **Failure:** error detail or
    generic retry message appears, cart is kept, and retrying the identical payload reuses the same
    Idempotency-Key. Changing the form or cart generates a new key.
@@ -233,10 +240,12 @@ and a `role="status"` message line. Save success shows “Saved.”; failures sh
 ### 8.2 Cashier completes a counter sale
 1. Sign in at `/pos/login` (or finish another area login and return to POS through the guard/login).
 2. Dashboard → Billing. Search products, tick extras, tap a variant button to add a line.
-3. Optional table number (blank = takeaway). Create order (button or **F9**). The ticket locks
-   while busy; API returns number and server total.
+3. Optional table number (blank = takeaway) and optional promo code. Create order (button or
+   **F9**). The ticket locks while busy; the API validates the code and returns number, subtotal,
+   discount and server total (an invalid code returns the detail and no order is created).
 4. Enter cash received → **Take cash**, or **Paid by card** (tendered is ignored for card).
    Underpayment is rejected with the API detail; the order stays unpaid and editable via Orders.
+   When a discount was applied the payment panel shows the subtotal and saving above the total.
 5. On success the ticket resets, the paid number is remembered for the session, and “Print receipt”
    / “Print kitchen ticket” links appear. Payment retry is safe: paying an already-paid order
    returns the original change, so no double charge is recorded.
@@ -330,7 +339,9 @@ machinery; measure after real images are added).
 | Cart | `localStorage` ids + server catalogue prices | Cart validates stored lines on load; clears on successful order |
 | Order placement | `POST /api/v1/orders` with `Idempotency-Key` | Client never sends prices |
 | Tracking | `GET /api/v1/tracking/{number}?token=` | Token comes from route query; refresh triggers refetch |
-| POS create/pay | `POST /api/v1/pos/orders`, `POST /api/v1/pos/orders/{number}/payment` | `PosStore` holds ticket in memory |
+| POS create/pay | `POST /api/v1/pos/orders`, `POST /api/v1/pos/orders/{number}/payment` | `PosStore` holds ticket (including optional promo code) in memory |
+| Promo code preview | `POST /api/v1/discounts/validate` via `DiscountApi` | Public; never consumes the code; checkout and POS show the estimate |
+| Admin discounts | `GET/POST/PUT/DELETE /api/v1/admin/discounts` | Administrator/Manager; validity dates converted between UTC and local `datetime-local` |
 | Open orders | `GET /api/v1/orders`, `POST /api/v1/orders/{number}/status/{next}` | API returns 20 per page; POS list currently shows that page |
 | Kitchen board | `GET /api/v1/kitchen/orders` + `/hubs/orders` `OrdersChanged` | Reloads on event, reconnect and Refresh |
 | Print slips | `GET /api/v1/print/{receipt|kot}/{number}` | Receipt requires paid order (`409` otherwise) |
@@ -357,11 +368,11 @@ enforces the same roles (see `API_CONTRACT.md`).
 
 ## 13. What is not built yet (UX backlog)
 1. Catalog imagery/upload UI; product, variant, modifier and category editing beyond add category.
-2. Discount codes/deals UI, order notes, delivery-fee/tax quote before placing an order.
+2. Deals UI, order notes, delivery-fee/tax quote before placing an order, stacked/multiple discounts.
 3. Tracking timeline + live updates; item summary on tracking.
 4. POS pagination/filter/search, quantity editing, split payments, refunds/voids, customer on ticket.
 5. Kitchen sound/alerting, counts, sorting, bump/recall, dark kitchen display.
-6. Admin Orders, Customers, Settings and Roles screens; staff password reset/logout controls.
+6. Admin Orders and Roles screens; staff password reset/logout controls; signed-in browser QA of Admin Discounts.
 7. Shared `shared/ui` primitive library and a documented component gallery/visual tests.
 8. Dark theme tokens and toggle (service hooks exist; palette overrides are not designed yet).
 9. Automated Angular unit/component/e2e tests and accessibility automation.

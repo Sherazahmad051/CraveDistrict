@@ -1,8 +1,9 @@
 # Database Design (single outlet)
 SQL Server Express `localhost\SQLEXPRESS`, database `CraveDistrictDb`. Schema is managed by EF Core
-migrations; the current applied migration is `20261231092459_InitialCreate`. Money defaults to
-`decimal(18,2)`, stock quantities use `decimal(18,3)`, times are UTC `datetime2`, and enums are stored
-as `int`.
+migrations; the applied migrations are `20261231092459_InitialCreate` and
+`20270101095707_AddOrderDiscount` (adds `Orders.DiscountCode` and `Orders.DiscountAmount`). Money
+defaults to `decimal(18,2)`, stock quantities use `decimal(18,3)`, times are UTC `datetime2`, and enums
+are stored as `int`.
 
 ## Identity (ASP.NET Core Identity)
 `AspNetUsers`, `AspNetRoles`, `AspNetUserRoles`, `AspNetUserClaims`, `AspNetRoleClaims`,
@@ -24,7 +25,7 @@ Manager, Cashier, Kitchen.
 ## Ordering and payments
 | Table | Fields and relations |
 |---|---|
-| `Orders` | Id, Number `nvarchar(30)` unique, IdempotencyKey `nvarchar(64)` unique, TrackingToken `nvarchar(max)` (random secret, stored as issued), Type int, Status int, CustomerName, Phone, Address?, TableNumber?, Subtotal, Tax, DeliveryFee, Total, CreatedAt, RowVersion (`timestamp`) |
+| `Orders` | Id, Number `nvarchar(30)` unique, IdempotencyKey `nvarchar(64)` unique, TrackingToken `nvarchar(max)` (random secret, stored as issued), Type int, Status int, CustomerName, Phone, Address?, TableNumber?, Subtotal, DiscountCode `nvarchar(40)`?, DiscountAmount `decimal(18,2)` (default 0), Tax, DeliveryFee, Total, CreatedAt, RowVersion (`timestamp`) |
 | `OrderItem` | Id, OrderId FK cascade, ProductId int (no FK), Name, Variant, Addons (comma-separated text), UnitPrice, Quantity int, LineTotal |
 | `OrderStatusHistory` | Id, OrderId FK cascade, From int, To int, UserId, At. Replaces the old `OrderStatusChange` entity; table name in the schema stays `OrderStatusHistory` |
 | `OrderItemModifier` (planned) | Id, OrderItemId FK cascade, NameSnapshot `nvarchar(200)`, PriceSnapshot `decimal(18,2)`, Quantity int |
@@ -61,8 +62,16 @@ controllers/services. `KitchenTicket`, `ProductImage`, `ModifierGroup`, `Modifie
 - `InventoryItem.Apply` records every change as a `StockTransaction`; stock cannot go below zero.
   `Adjustment` sets the counted quantity rather than adding to it.
 - Current order writes save the order, items, history and payment through EF Core change tracking;
-  the unique `IdempotencyKey` index makes concurrent retries return the original order. A single
-  transaction covering discounts and kitchen tickets arrives with those features.
+  the unique `IdempotencyKey` index makes concurrent retries return the original order.
+- Discounts are snapshotted on the order (`Orders.DiscountCode`, `Orders.DiscountAmount`), so
+  editing or deleting a `Discount` row never changes existing orders or bills. The discount is
+  taken off the subtotal before tax; the delivery fee is not discounted
+  (`Total = Subtotal - DiscountAmount + Tax + DeliveryFee`). After the order row is saved the API
+  increments `Discount.TimesUsed` (only while below `UsageLimit`); an idempotent retry of the same
+  key returns the stored order and does not increment again. There is no database-level guard
+  against two distinct concurrent orders both redeeming the last use of a limited code yet.
+- A single transaction covering kitchen tickets (and the discount redemption counter) arrives with
+  those features.
 - Development seed on an empty database: 11 categories (`burgers`, `pizza`, `wraps`, `sandwiches`,
   `chicken`, `sides`, `snacks`, `drinks`, `shakes`, `desserts`, `deals`), one product `Zinger Burger`
   (`BRG-001`) with Regular 450 / Large 550 and add-ons Extra Cheese 80, Extra Patty 150, Extra Sauce 30.

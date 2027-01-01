@@ -64,7 +64,7 @@ Server/
       Repositories/                 GenericRepository<T>, CategoryRepository, ProductRepository, OrderRepository,
                                     CustomerRepository, RestaurantSettingRepository, DiscountRepository
       Seed/                         DbSeeder (migrations + roles/admin/menu seed)
-      Migrations/                   InitialCreate migration and model snapshot
+      Migrations/                   InitialCreate and AddOrderDiscount migrations + model snapshot
     Identity/                       ApplicationUser, ApplicationRole, IdentityService
     Services/                       AdminService, KitchenQuery, ReportQuery, CurrentUserService, DateTimeService, FileStorageService
     Payments/                       reserved
@@ -77,10 +77,10 @@ Server/
     Extensions/                     ServiceCollectionExtensions, ApplicationBuilderExtensions, ClaimsPrincipalExtensions
     Filters/                        AdminExceptionFilter
     Program.cs                      wiring only
-  CraveDistrict.Domain.Tests/            12 domain unit tests
-  CraveDistrict.Application.Tests/       23 application unit tests (with Fakes.cs)
+  CraveDistrict.Domain.Tests/            14 domain unit tests
+  CraveDistrict.Application.Tests/       30 application unit tests (with Fakes.cs)
   CraveDistrict.Infrastructure.Tests/    5 infrastructure tests
-  CraveDistrict.API.IntegrationTests/    11 HTTP integration tests (ApiFactory)
+  CraveDistrict.API.IntegrationTests/    13 HTTP integration tests (ApiFactory)
 ```
 
 `*` Planned entities are real domain classes, mapped in `ApplicationDbContext` and included in the
@@ -112,10 +112,12 @@ features/
   kitchen/                      order-board, order-details, preparation-status, kitchen.models.ts
   billing/                      receipts, kot, printing (PrintSlip), billing.models.ts
   reports/                      reports.ts (summary + bar lists)
-  admin/                        dashboard, products, categories, orders, customers, inventory,
-                                users, roles (reserved), reports, settings; admin-page.ts
+  admin/                        dashboard, products, categories, orders (placeholder), customers,
+                                discounts, inventory, users, roles (reserved), reports, settings;
+                                admin-page.ts
+  discounts/                    discount-api.ts, discount.models.ts (public promo validation)
   authentication/               login (shared by all areas), register (guidance, not routed)
-  customers/, discounts/, inventory/, payments/   reserved feature folders
+  customers/, inventory/, payments/   reserved feature folders
 shared/                         ui/ (loaders implemented; other primitives reserved), validators,
                                 utilities, pipes/ and directives/ (reserved)
 environments/                   environment.ts and environment.prod.ts
@@ -123,10 +125,11 @@ assets/                         images, products, icons, fonts, branding (reserv
 ```
 All original URLs are preserved: `/`, `/menu`, `/menu/:category`, `/product/:slug`, `/cart`,
 `/checkout`, `/track/:orderNumber`, `/pos/login|billing|orders`, `/kitchen/login|orders`,
-`/admin/login|products|categories|dashboard|reports|orders|customers|inventory|users|settings`,
-and `/print/:kind/:number`. `/about` and `/pos/dashboard` were added; admin Orders remains a titled
-placeholder page, admin Customers and Settings are wired to the API, and `/admin/categories` is its
-own category screen. `src/environments/environment*.ts` bind `apiBaseUrl`/`hubBaseUrl` to
+`/admin/login|products|categories|dashboard|reports|orders|customers|discounts|inventory|users|settings`,
+and `/print/:kind/:number`. `/about`, `/pos/dashboard` and `/admin/discounts` were added; admin
+Orders remains a titled placeholder page, admin Customers, Discounts and Settings are wired to the
+API, and `/admin/categories` is its own category screen. `src/environments/environment*.ts` bind
+`apiBaseUrl`/`hubBaseUrl` to
 `https://localhost:7100`; the API allows `http://localhost:4200` through CORS for direct XHR and
 SignalR calls.
 Area layouts replace the single shell; the kitchen board listens to SignalR `OrdersChanged`
@@ -157,9 +160,29 @@ references EF Core, ASP.NET Core or Infrastructure.
 
 ## Key rules
 - `OrderService.PlaceAsync` is the single pricing path for website and POS orders. Clients send ids and
-  quantities, never prices. Tax and delivery fee come from `ISettingsService.GetAsync` (saved
-  `RestaurantSetting`, or `PricingSettings` from `Orders:TaxRate`/`Orders:DeliveryFee` until saved).
-  Receipt printing uses the same settings for restaurant details and width.
+  quantities (and an optional promo code), never prices. Tax and delivery fee come from
+  `ISettingsService.GetAsync` (saved `RestaurantSetting`, or `PricingSettings` from
+  `Orders:TaxRate`/`Orders:DeliveryFee` until saved). Receipt printing uses the same settings for
+  restaurant details and width.
+- Discount flow in `OrderService.PlaceAsync` (constructor injects `IDiscountService` alongside the
+  order/product repositories, settings and clock):
+  1. Return the existing order when the idempotency key is already known (no revalidation, no
+     redemption).
+  2. Price lines from server product/variant/add-on data and sum the subtotal.
+  3. If `discountCode` is present, call `IDiscountService.ValidateAsync(code, subtotal)`. An invalid
+     code throws `ArgumentException(message)`, which the API returns as `400`; nothing is saved.
+  4. Compute tax on the discounted subtotal with `MidpointRounding.AwayFromZero`; the delivery
+     fee is never discounted.
+  5. `Order.ApplyDiscount(promo.Code, promo.DiscountAmount)` validates and snapshots the code and
+     amount on the domain entity (one discount per order, `0 < amount <= Subtotal`, recomputes
+     `Total = Subtotal - DiscountAmount + Tax + DeliveryFee`).
+  6. Save with `IOrderRepository.TryAddAsync` (unique idempotency index). Only when this call wins
+     does it call `IDiscountService.RedeemAsync(code)`, which increments `Discount.TimesUsed` while
+     below `UsageLimit`. Sequential orders stop at the limit; two distinct orders submitted at the
+     same instant can still both redeem the last use (no database-conditional update yet).
+  `ValidateAsync` is also exposed publicly as `POST /api/v1/discounts/validate` for UI previews and
+  never consumes a code. Admin discount DTOs map `ValidFrom`/`ValidTo` as UTC (`DateTimeKind.Utc`)
+  so the client receives `Z` timestamps and converts them to/from local `datetime-local` inputs.
 - Order creation requires an `Idempotency-Key` header (16-64 chars) backed by a unique index; repeating
   the key returns the same order.
 - Status changes go through `Order.MoveTo`, which validates transitions and records
@@ -169,8 +192,11 @@ references EF Core, ASP.NET Core or Infrastructure.
 - Domain validation raises `ArgumentException`/`InvalidOperationException`; API middleware and filters
   turn them into ProblemDetails (400/403/404/409/500). Existing frontend responses keep their shapes.
 - EF Core migrations live in `CraveDistrict.Infrastructure/Persistence/Migrations` (namespace
-  `CraveDistrict.Infrastructure.Persistence.Migrations`). The applied migration is
-  `20261231092459_InitialCreate`.
+  `CraveDistrict.Infrastructure.Persistence.Migrations`). The applied migrations are
+  `20261231092459_InitialCreate` and `20270101095707_AddOrderDiscount` (adds nullable
+  `Orders.DiscountCode nvarchar(40)` and non-null `Orders.DiscountAmount decimal(18,2)` default 0).
+  Discounts, bills and receipts read the stored snapshot on the order, so later edits to a
+  `Discount` row do not change existing orders.
 
 ## Packages
 - All NuGet versions are declared once in `Server/Directory.Packages.props`; ASP.NET Core, EF Core and
