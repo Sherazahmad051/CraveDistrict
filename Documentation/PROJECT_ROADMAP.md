@@ -6,7 +6,9 @@ below is still open), **Planned** (not started).
 
 This roadmap covers the whole product: Angular client in `Client/crave-district-web`, ASP.NET Core
 API in `Server`, and the SQL Server database. The screen-level brief is in `UI_UX_BLUEPRINT.md`;
-the client implementation is described in `FRONTEND_ARCHITECTURE.md`.
+the client implementation is described in `FRONTEND_ARCHITECTURE.md`. The detailed execution plan
+that maps every open item below to a numbered phase with tasks and acceptance criteria is
+`COMPLETION_PLAN.md` (14 phases, from quality gates to the `v1.0.0` release).
 
 ## Current baseline (2027-01-01)
 
@@ -34,6 +36,9 @@ the client implementation is described in `FRONTEND_ARCHITECTURE.md`.
 | 11. Client quality and testing | Shared UI kit, state coverage, automated tests, documentation upkeep | **Planned** | Component tests for cart/checkout/guards/printing, Playwright (or equivalent) smoke flows for guest/POS/kitchen/admin, visual regression, CI build/test pipeline |
 
 ## Recommended order from here
+
+The authoritative execution order is the 14-phase plan in `COMPLETION_PLAN.md`; the older summary
+below is kept for historical context.
 
 1. **Stabilise and verify the restructured client on real screens** — run through all routes in a
    browser with the API, confirm role redirects (Administrator all areas; Cashier POS; Kitchen

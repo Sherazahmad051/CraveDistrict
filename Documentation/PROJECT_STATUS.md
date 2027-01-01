@@ -155,5 +155,6 @@ Start the API from Visual Studio (F5, Development) and browse
 `https://localhost:7100/swagger/index.html`; walk the manual checklist in `TESTING.md` and the
 frontend checklist in `FRONTEND_ARCHITECTURE.md` section 9 in a browser. Before real use, verify
 printing on the actual printer, add Angular tests, and address the production hardening items in
-`TESTING.md`. See `PROJECT_ROADMAP.md` for the phase plan and `UI_UX_BLUEPRINT.md` for the
-screen-level UX backlog.
+`TESTING.md`. See `PROJECT_ROADMAP.md` for the high-level phase plan, `COMPLETION_PLAN.md` for the
+14-phase execution plan to 10/10 (next: Phase 1 — quality gates, unit tests and CI baseline) and
+`UI_UX_BLUEPRINT.md` for the screen-level UX backlog.

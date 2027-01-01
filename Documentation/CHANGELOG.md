@@ -1,4 +1,16 @@
 # Changelog
+## 2027-01-01 — Phase-wise completion plan to 10/10
+- Added `Documentation/COMPLETION_PLAN.md`: release gates, gap register mapping every documented
+  open item to a phase, 14 phases in execution order (quality gates/unit tests/CI → session &
+  access security → data integrity/concurrency/privacy → catalogue & admin completeness →
+  pricing/quotes/deals/notes → admin orders/roles/users/audit → storefront completion → POS depth,
+  split payments, refunds & resilience → kitchen & printing → reports & analytics → design
+  system/dark theme/a11y/performance → customer accounts & loyalty → production deployment &
+  operations → E2E/visual regression/final release), per-phase tasks/acceptance/docs, execution
+  cadence, external dependencies needing user hardware/credentials and a progress tracker.
+- Linked the plan from `README.md`, `PROJECT_ROADMAP.md` and `PROJECT_STATUS.md`. No code changed
+  in this milestone.
+
 ## 2027-01-01 — Discount codes applied to orders, POS, bills and receipts
 - Domain/persistence: `Order` now stores a discount snapshot — nullable `DiscountCode` (max 40) and
   non-null `DiscountAmount decimal(18,2)` (default 0) — with `Order.ApplyDiscount(code, amount)`

@@ -3,7 +3,10 @@
 |---|---|
 | `Client/crave-district-web` | Angular 22 app: website, POS, kitchen, admin |
 | `Server` | .NET 10 solution (`CraveDistrict.sln`): API, Clean Architecture layers and tests |
-| `Documentation` | Architecture, frontend structure, UI/UX blueprint, roadmap, API contract, database design, status and testing |
+| `Documentation` | Architecture, frontend structure, UI/UX blueprint, roadmap, completion plan, API contract, database design, status and testing |
+
+The phase-wise plan to finish the product (14 phases, release gates, gap traceability and external
+dependencies) is `Documentation/COMPLETION_PLAN.md`.
 
 ## Database
 SQL Server Express instance `localhost\SQLEXPRESS`, database `CraveDistrictDb`.
