@@ -15,6 +15,12 @@ public static class ServiceCollectionExtensions
             o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         services.AddProblemDetails();
         services.AddSignalR();
+        // The Angular client calls the API directly with an absolute base URL, so allow its origin.
+        var origins = (config.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? ["http://localhost:4200"])
+            .Select(o => o.Trim().TrimEnd('/')).Where(o => o.Length > 0).ToArray();
+        if (origins.Length == 0) origins = ["http://localhost:4200"];
+        services.AddCors(o => o.AddPolicy("Frontend", p =>
+            p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
         services.AddEndpointsApiExplorer();
         services.AddSwaggerGen(o =>
         {

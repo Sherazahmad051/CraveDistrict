@@ -1,4 +1,3 @@
-using CraveDistrict.Application.Common;
 using CraveDistrict.Application.Features.Orders.DTOs;
 using CraveDistrict.Application.Features.Orders.Services;
 using CraveDistrict.Domain.Entities.Catalog;
@@ -11,7 +10,7 @@ public class OrderServiceTests
 {
     private static OrderService Create(decimal taxRate, decimal deliveryFee, FakeOrderRepository? repository = null) =>
         new(repository ?? new FakeOrderRepository(), new FakeProductRepository { Products = [Burger()] },
-            new PricingSettings(taxRate, deliveryFee), new FixedClock());
+            new FakeSettingsService(taxRate, deliveryFee), new FixedClock());
 
     private static Product Burger() => new()
     {

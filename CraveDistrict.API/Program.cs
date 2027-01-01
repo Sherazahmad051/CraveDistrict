@@ -16,6 +16,10 @@ var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Required("Jwt:K
 builder.Services.AddApplication(new PricingSettings(
     builder.Configuration.GetValue<decimal>("Orders:TaxRate"),
     builder.Configuration.GetValue<decimal>("Orders:DeliveryFee")));
+builder.Services.AddSingleton(new RestaurantProfile(
+    builder.Configuration["Restaurant:Name"] ?? "Crave District",
+    builder.Configuration["Restaurant:Address"] ?? "",
+    builder.Configuration["Restaurant:Phone"] ?? ""));
 builder.Services.AddInfrastructure(Required("ConnectionStrings:Default"), signingKey);
 builder.Services.AddApiServices(builder.Configuration, signingKey);
 

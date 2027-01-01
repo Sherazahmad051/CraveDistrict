@@ -1,11 +1,14 @@
+using CraveDistrict.Application.Features.Billing.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CraveDistrict.API.Controllers;
 
-/// <summary>
-/// Placeholder for the Billing feature folder (invoices, split payments, discounts on the bill).
-/// No routes yet: receipt and KOT printing live in <see cref="PrintController"/>, payment in
-/// <see cref="PaymentsController"/>. Add endpoints here when that phase starts.
-/// </summary>
-[ApiController]
-public class BillingController : ControllerBase;
+[ApiController, Route("api/v1/billing"), Authorize(Roles = "Administrator,Manager,Cashier")]
+public class BillingController(IBillingService billing) : ControllerBase
+{
+    /// <summary>Bill for an order with restaurant details and payment state; works before and after payment.</summary>
+    [HttpGet("orders/{number}")]
+    public async Task<IActionResult> Bill(string number, CancellationToken ct) =>
+        await billing.BillAsync(number, ct) is { } bill ? Ok(bill) : NotFound();
+}

@@ -1,4 +1,3 @@
-using CraveDistrict.Application.Common;
 using CraveDistrict.Application.Features.Orders.DTOs;
 using CraveDistrict.Application.Features.Orders.Services;
 using CraveDistrict.Application.Features.Payments.DTOs;
@@ -15,7 +14,7 @@ public class PosServiceTests
     private static PosService Create(FakeOrderRepository? repository = null)
     {
         repository ??= new FakeOrderRepository();
-        var orders = new OrderService(repository, new FakeProductRepository { Products = [Burger()] }, new PricingSettings(0, 0), new FixedClock());
+        var orders = new OrderService(repository, new FakeProductRepository { Products = [Burger()] }, new FakeSettingsService(), new FixedClock());
         return new PosService(orders, repository, new FakeCurrentUser());
     }
 

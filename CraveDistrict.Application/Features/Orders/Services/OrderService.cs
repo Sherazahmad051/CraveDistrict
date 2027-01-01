@@ -1,15 +1,19 @@
 using System.Security.Cryptography;
 using CraveDistrict.Application.Abstractions.Repositories;
-using CraveDistrict.Application.Common;
 using CraveDistrict.Application.Common.Interfaces;
 using CraveDistrict.Application.Features.Orders.DTOs;
 using CraveDistrict.Application.Features.Orders.Interfaces;
+using CraveDistrict.Application.Features.Settings.Interfaces;
 using CraveDistrict.Domain.Entities.Ordering;
 using CraveDistrict.Domain.Enums;
 
 namespace CraveDistrict.Application.Features.Orders.Services;
 
-public class OrderService(IOrderRepository orders, IProductRepository products, PricingSettings pricing, IDateTimeService clock) : IOrderService
+public class OrderService(
+    IOrderRepository orders,
+    IProductRepository products,
+    ISettingsService settings,
+    IDateTimeService clock) : IOrderService
 {
     public async Task<Order> PlaceAsync(PlaceOrder request, string key, CancellationToken ct)
     {
@@ -36,6 +40,7 @@ public class OrderService(IOrderRepository orders, IProductRepository products, 
             };
         }).ToList();
 
+        var pricing = await settings.GetAsync(ct);
         var subtotal = items.Sum(i => i.LineTotal);
         var tax = Math.Round(subtotal * pricing.TaxRate, 2, MidpointRounding.AwayFromZero);
         var fee = request.Type == OrderType.Delivery ? pricing.DeliveryFee : 0;

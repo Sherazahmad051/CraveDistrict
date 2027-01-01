@@ -1,11 +1,12 @@
 using CraveDistrict.Application.Abstractions.Repositories;
+using CraveDistrict.Application.Features.Settings.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CraveDistrict.API.Controllers;
 
 [ApiController, Route("api/v1/print"), Authorize(Roles = "Administrator,Manager,Cashier,Kitchen")]
-public class PrintController(IOrderRepository orders, IConfiguration config) : ControllerBase
+public class PrintController(IOrderRepository orders, ISettingsService settings) : ControllerBase
 {
     [HttpGet("receipt/{number}"), Authorize(Roles = "Administrator,Manager,Cashier")]
     public async Task<IActionResult> Receipt(string number, CancellationToken ct)
@@ -13,11 +14,13 @@ public class PrintController(IOrderRepository orders, IConfiguration config) : C
         var o = await orders.FindByNumberAsync(number, ct);
         if (o is null) return NotFound();
         if (o.Payment is not { } pay) return Problem("The order is not paid yet.", statusCode: 409);
+        var restaurant = await settings.GetAsync(ct);
         return Ok(new
         {
-            Restaurant = config["Restaurant:Name"] ?? "Crave District",
-            Address = config["Restaurant:Address"],
-            Phone = config["Restaurant:Phone"],
+            Restaurant = restaurant.Name,
+            restaurant.Address,
+            restaurant.Phone,
+            restaurant.ReceiptWidthMm,
             o.Number, o.Type, o.TableNumber,
             CreatedAt = DateTime.SpecifyKind(o.CreatedAt, DateTimeKind.Utc),
             Items = o.Items.Select(i => new { i.Name, i.Variant, i.Addons, i.Quantity, i.UnitPrice, i.LineTotal }),

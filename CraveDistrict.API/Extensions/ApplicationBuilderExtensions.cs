@@ -11,6 +11,7 @@ public static class ApplicationBuilderExtensions
         app.UseMiddleware<GlobalExceptionMiddleware>();
         app.UseExceptionHandler();
         app.UseHttpsRedirection();
+        app.UseCors("Frontend");
         if (app.Environment.IsDevelopment())
         {
             app.UseSwagger();
