@@ -36,6 +36,17 @@
             "development": { "buildTarget": "crave-district-web:build:development" }
           },
           "defaultConfiguration": "development"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "tsconfig.spec.json",
+            "runner": "vitest",
+            "polyfills": [],
+            "coverageInclude": ["src/app/**/*.ts"],
+            "coverageExclude": ["src/app/**/*.spec.ts", "src/app/core/configuration/**", "src/environments/**"],
+            "coverageReporters": ["text-summary", "lcov", "html"]
+          }
         }
       }
     }

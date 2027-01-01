@@ -1,4 +1,53 @@
 # Changelog
+## 2027-01-01 — Phase 1: quality gates, unit tests & CI baseline
+- Client test harness: added the `@angular/build:unit-test` `test` target in `angular.json`
+  (Vitest 5.1.2 runner, happy-dom 21.0.4 DOM environment, `polyfills: []`, `tsconfig.spec.json`),
+  scripts `test` (`ng test`), `test:ci` (`ng test --watch=false`) and `test:coverage`
+  (`ng test --watch=false --coverage`), v8 coverage (text-summary/lcov/html under `coverage/`,
+  gitignored), dev dependencies `vitest`, `happy-dom` and `@vitest/coverage-v8` (0 vulnerabilities);
+  `tsconfig.app.json` excludes specs. Eight new co-located spec files, **62 tests**:
+  `auth.store` (8), `guards` (12), `cart.store` (12), `pos.store` (13), `order.store` (6),
+  `receipt-slip` (7), `phone.validator` (3), `preparation-status` (3). Coverage baseline:
+  statements 35.67% (325/911), branches 48.62% (141/290), functions 25.49% (77/302), lines 29.2%
+  (198/678) — reported, not gated.
+- `AuthStore.readRoles` hardened: role claim values are trimmed and whitespace-only entries are
+  dropped.
+- Backend tests: new `Server/CraveDistrict.API.IntegrationTests/AuthAccessTests.cs` with 80 cases
+  using test HS256 JWTs minted with the new `ApiFactory.JwtKey`: anonymous `401` on 22 staff
+  routes, garbage bearer `401`, wrong-role `403` for 22 role/route combinations, allowed-role
+  `200`/`404` for 16 combinations, unknown/malformed login, order `Idempotency-Key`/body `400`
+  (no order saved), POS key/body/counter-rule `400`, malformed payment body `400`, unknown status
+  name `400` and malformed promo validation `400`. Integration tests 13 → 93; total 62 → **142**
+  (Domain 14, Application 30, Infrastructure 5, API integration 93).
+- Root `verify.ps1`: single local quality gate running `dotnet tool restore`,
+  `dotnet build CraveDistrict.sln -warnaserror`, `dotnet test --no-build`, the NuGet vulnerability
+  audit (fails on reported vulnerable packages), `dotnet ef migrations has-pending-model-changes`,
+  `npm run test:ci` and `npm run build`; supports `-SkipBackend`/`-SkipFrontend`; verified green
+  end-to-end in 109 s (0 warnings/0 errors).
+- `.github/workflows/ci.yml`: `backend` (.NET 10.0.x: restore tools, build `-warnaserror`, test,
+  NuGet audit, pending-model check) and `frontend` (Node 26: `npm ci`, `npm run test:ci`,
+  `npm run build`, uploads `dist` as the `crave-district-web-dist` artifact) jobs on pushes to
+  `master`, pull requests and manual dispatch. YAML validated with `js-yaml` (exit 0); the first
+  GitHub Actions run has not been observed yet.
+- Signed-in browser QA (CLI API in Development, Angular dev server, four throwaway QA staff
+  accounts created through the API): Admin Discounts create/list/edit with local↔UTC round-trip,
+  fixed promo, invalid 150% and duplicate-code server errors, delete confirm dismiss/accept; POS
+  invalid promo (ticket kept, no payment panel), valid `QAPCT10` order `CD-270101-6416A54A`
+  (450 → 67.50 off → 382.50), cash 500 → change 117.50, POS history discount tag, receipt
+  `Discount (QAPCT10) -67.5` row and correct DB payment/`TimesUsed`; role redirects for
+  Administrator, Manager, Cashier and Kitchen including SignalR `Live` on the kitchen board. All
+  passed with no high/medium defects.
+- QA cleanup: removed QA order Id 7 with its payment/items/status history, discount `QAPCT10` and
+  the four QA users; seeded counts restored (Orders 1 = the user's own website order
+  `CD-270101-F6EC1407`, left untouched; Discount 0; AspNetUsers 1). CLI API stopped; port 7100
+  free.
+- Docs updated: `TESTING.md` (automated commands, backend/client test tables, CI, Phase 1 signed-in
+  QA record, manual checklist annotations, must-fix list), `PROJECT_STATUS.md`,
+  `FRONTEND_ARCHITECTURE.md` (test stack, spec layout, verification checklist, gaps),
+  `ARCHITECTURE.md` (test counts, Testing and CI section), `COMPLETION_PLAN.md` (Phase 1 Done with
+  evidence, progress tracker), `README.md` (verify/test commands and CI blurb), `CHANGELOG.md`.
+  No schema or API changes in this phase.
+
 ## 2027-01-01 — Phase-wise completion plan to 10/10
 - Added `Documentation/COMPLETION_PLAN.md`: release gates, gap register mapping every documented
   open item to a phase, 14 phases in execution order (quality gates/unit tests/CI → session &

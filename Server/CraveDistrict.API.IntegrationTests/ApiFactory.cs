@@ -11,13 +11,16 @@ namespace CraveDistrict.API.IntegrationTests;
 /// <summary>Starts the real API pipeline with a private in-memory database (no SQL Server, no seeding).</summary>
 public class ApiFactory : WebApplicationFactory<Program>
 {
+    /// <summary>Throwaway HMAC key for test runs only (48 zero bytes, base64).</summary>
+    public static readonly string JwtKey = Convert.ToBase64String(new byte[48]);
+
     private readonly string _dbName = $"crave-tests-{Guid.NewGuid()}";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         // UseSetting is available while Program.cs is still running (Program reads Jwt:Key before Build).
-        builder.UseSetting("Jwt:Key", Convert.ToBase64String(new byte[48]));
+        builder.UseSetting("Jwt:Key", JwtKey);
         builder.UseSetting("ConnectionStrings:Default", "Server=(localdb)\\mssqllocaldb;Database=CraveDistrictTests;Trusted_Connection=True;");
         builder.UseSetting("Orders:TaxRate", "0");
         builder.UseSetting("Orders:DeliveryFee", "0");

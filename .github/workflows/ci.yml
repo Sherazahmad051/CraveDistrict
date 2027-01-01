@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (.NET 10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Build (warnings are errors)
+        run: dotnet build CraveDistrict.sln -warnaserror
+
+      - name: Test
+        run: dotnet test CraveDistrict.sln --no-build
+
+      - name: Audit NuGet packages
+        shell: bash
+        run: |
+          output=$(dotnet list CraveDistrict.sln package --vulnerable --include-transitive)
+          echo "$output"
+          if echo "$output" | grep -q "has the following vulnerable packages"; then
+            echo "::error::Vulnerable NuGet packages found"
+            exit 1
+          fi
+
+      - name: Check EF Core model has no pending changes
+        run: >-
+          dotnet ef migrations has-pending-model-changes
+          --project CraveDistrict.Infrastructure
+          --startup-project CraveDistrict.API
+          --no-build
+
+  frontend:
+    name: Frontend (Angular 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Client/crave-district-web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: Client/crave-district-web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests
+        run: npm run test:ci
+
+      - name: Production build
+        run: npm run build
+
+      - name: Upload web build
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crave-district-web-dist
+          path: Client/crave-district-web/dist
+          if-no-files-found: error
+          retention-days: 7

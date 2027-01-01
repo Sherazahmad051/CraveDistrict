@@ -32,7 +32,11 @@ function readRoles(payload: Record<string, unknown>): string[] {
     if (Array.isArray(value)) return value;
     return typeof value === 'string' ? value.split(/[ ,]+/) : [];
   });
-  return [...new Set(values.filter((value): value is string => typeof value === 'string' && value.length > 0))];
+  const roles = values
+    .filter((value): value is string => typeof value === 'string')
+    .map(value => value.trim())
+    .filter(value => value.length > 0);
+  return [...new Set(roles)];
 }
 
 /**

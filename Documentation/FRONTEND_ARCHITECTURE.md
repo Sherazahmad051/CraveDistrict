@@ -16,14 +16,25 @@ CORS policy). The UI/UX brief lives in `UI_UX_BLUEPRINT.md`; backend contracts l
 | HTTP | `HttpClient` with functional interceptors; `httpResource` for GET resources; RxJS only around HTTP calls |
 | Real-time | `@microsoft/signalr` 10, one shared hub connection to `/hubs/orders` |
 | Change detection | `OnPush` everywhere, signals/computed for local state |
-| Tests | None in the client yet (planned; backend has 62 tests) |
+| Tests | Angular `@angular/build:unit-test` + Vitest 5.1.2 + happy-dom 21.0.4 (v8 coverage); 8 co-located `*.spec.ts` files, 62 tests |
 
 ```powershell
 cd Client\crave-district-web
 npm install
-npm start        # http://localhost:4200, calls https://localhost:7100 directly
-npm run build    # production build to dist/crave-district-web
+npm start             # http://localhost:4200, calls https://localhost:7100 directly
+npm run build         # production build to dist/crave-district-web
+npm run test          # ng test (watch mode)
+npm run test:ci       # single run (used by verify.ps1 and CI)
+npm run test:coverage # single run + coverage report in coverage/ (gitignored)
 ```
+
+The test target is configured in `angular.json` (`test` → `@angular/build:unit-test`,
+`runner: "vitest"`, `polyfills: []`, `tsConfig: "tsconfig.spec.json"`). Specs are co-located as
+`*.spec.ts` next to the code they cover and excluded from `tsconfig.app.json`, so the production
+build and lazy chunks are unaffected. The `tsconfig.spec.json` includes
+`src/**/*.spec.ts` and the app types; TestBed tests are zoneless and flush effects with
+`TestBed.tick()`. From the repository root, `.\verify.ps1` runs `npm run test:ci` and
+`npm run build` together with the backend checks (see `TESTING.md`).
 
 `environment.ts` and `environment.prod.ts` bind `apiBaseUrl` and `hubBaseUrl` to
 `https://localhost:7100`. The API's `Frontend` CORS policy (`Cors:AllowedOrigins`, default
@@ -317,6 +328,9 @@ self-registration is not enabled; administrators create staff accounts in Admin 
   session boundary.
 - Never store prices in cart/POS state; recalculate from catalogue data on the client for display
   and let the API calculate authoritative totals.
+- Add a co-located `*.spec.ts` for new stores, guards, pure helpers and components with logic;
+  keep specs fast and dependency-free (no live API, no browser), faking HTTP with
+  `HttpTestingController`/`provideHttpClientTesting` and using `TestBed.tick()` for effects.
 - Do not add a route guard without a corresponding API check; client guards are for UX only.
 - Planned folders (`*.gitkeep`) should get a real component/service when their feature phase
   starts, not generic filler. Update `UI_UX_BLUEPRINT.md`, `PROJECT_ROADMAP.md` and this file when
@@ -324,9 +338,19 @@ self-registration is not enabled; administrators create staff accounts in Admin 
 
 ## 9. Verification checklist for frontend changes
 ```powershell
+# from the repository root — runs backend build/tests/audit/EF check + frontend tests/build
+powershell -ExecutionPolicy Bypass -File .\verify.ps1 -SkipBackend   # frontend only
+
+# or just the client
 cd Client\crave-district-web
+npm run test:ci
 npm run build
 ```
+Automated coverage today: 62 tests in 8 spec files — `AuthStore`, guards/permissions, `CartStore`,
+`PosStore`, `OrderStore`, `ReceiptSlip`, phone validator and kitchen status helpers (see
+`TESTING.md` for the per-file table and coverage baseline). New client logic should ship with a
+co-located `*.spec.ts`.
+
 Manual/live checks (API running with seeded database):
 1. `/`, `/menu`, `/menu/burgers`, `/product/<slug>`, `/cart`, `/checkout`, `/track/<number>?token=...`,
    `/about` and an unknown URL each render inside the public layout.
@@ -349,10 +373,13 @@ Manual/live checks (API running with seeded database):
    time; POS Billing shows the promo input and the payment panel/history show the discount.
 
 ## 10. Known client gaps
-No Angular tests yet; Admin Orders remains a placeholder; Admin Discounts and the POS promo input
-have not been browser-checked in a signed-in session (their APIs were verified live); promo codes
-apply at checkout/POS only (no cart-level discount code, deals or stacked discounts yet); no
-shared UI primitive library beyond `LoadingState` and inline patterns; theme service is not
-exposed in the UI and dark tokens are not designed; images/fonts folders are empty; no offline/PWA
-support; no i18n; no route transition animations; no refresh-token/logout flow (API has neither
-yet). See `UI_UX_BLUEPRINT.md` section 13 and `PROJECT_ROADMAP.md`.
+Admin Orders remains a placeholder; unit coverage is still a baseline (statements 35.67%) and
+there is no browser E2E/axe/visual suite yet; promo codes apply at checkout/POS only (no
+cart-level discount code, deals or stacked discounts yet); no shared UI primitive library beyond
+`LoadingState` and inline patterns; theme service is not exposed in the UI and dark tokens are
+not designed; images/fonts folders are empty; no offline/PWA support; no i18n; no route
+transition animations; no refresh-token/session-restore/logout flow (a page refresh signs staff
+out because `AuthStore` is in-memory — Phase 2 adds refresh tokens, an interceptor retry and
+sign-out controls); no accessible fallback for native `confirm()` yet. Admin Discounts, the POS
+promo/payment/receipt flow and role redirects were browser-verified while signed in during Phase 1
+QA (see `TESTING.md`). See `UI_UX_BLUEPRINT.md` section 13 and `PROJECT_ROADMAP.md`.

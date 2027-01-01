@@ -7,7 +7,8 @@ crave-district-project/
   Server/                           .NET 10 backend solution
   Documentation/                    architecture, frontend map, UI/UX blueprint, API, database,
                                     roadmap, testing and plans
-  setup.ps1, start.ps1, smoke-test.ps1
+  setup.ps1, start.ps1, smoke-test.ps1, verify.ps1
+  .github/workflows/ci.yml          CI: backend (.NET 10) + frontend (Node 26) jobs
 ```
 
 ## Backend solution (`Server/CraveDistrict.sln`)
@@ -80,7 +81,9 @@ Server/
   CraveDistrict.Domain.Tests/            14 domain unit tests
   CraveDistrict.Application.Tests/       30 application unit tests (with Fakes.cs)
   CraveDistrict.Infrastructure.Tests/    5 infrastructure tests
-  CraveDistrict.API.IntegrationTests/    13 HTTP integration tests (ApiFactory)
+  CraveDistrict.API.IntegrationTests/    93 HTTP integration tests (ApiFactory): 13 feature tests
+                                         + 80 baseline access-control/validation cases in
+                                         AuthAccessTests.cs (HS256 test JWTs via ApiFactory.JwtKey)
 ```
 
 `*` Planned entities are real domain classes, mapped in `ApplicationDbContext` and included in the
@@ -134,8 +137,11 @@ API, and `/admin/categories` is its own category screen. `src/environments/envir
 SignalR calls.
 Area layouts replace the single shell; the kitchen board listens to SignalR `OrdersChanged`
 through `SignalRService`. Role guards add client-side role and permission checks for the area
-routes. A full client map, state/data flow and conventions are in `FRONTEND_ARCHITECTURE.md`;
-the screen-level design brief is in `UI_UX_BLUEPRINT.md`.
+routes. Client logic ships with co-located `*.spec.ts` files (8 files, 62 tests) run with
+`@angular/build:unit-test` + Vitest + happy-dom via `npm run test:ci` (`tsconfig.spec.json`,
+specs excluded from `tsconfig.app.json`; reports in `coverage/`). A full client map, state/data
+flow and conventions are in `FRONTEND_ARCHITECTURE.md`; the screen-level design brief is in
+`UI_UX_BLUEPRINT.md`.
 
 ## Dependencies and composition
 `API -> Infrastructure -> Application -> Domain`. Domain depends on nothing. Application never
@@ -197,6 +203,29 @@ references EF Core, ASP.NET Core or Infrastructure.
   `Orders.DiscountCode nvarchar(40)` and non-null `Orders.DiscountAmount decimal(18,2)` default 0).
   Discounts, bills and receipts read the stored snapshot on the order, so later edits to a
   `Discount` row do not change existing orders.
+
+## Testing and CI
+- `verify.ps1` (repository root) is the single local quality gate: `dotnet tool restore`,
+  `dotnet build CraveDistrict.sln -warnaserror` (warnings are errors), `dotnet test --no-build`,
+  NuGet audit (`dotnet list package --vulnerable --include-transitive`, fails when vulnerable
+  packages are reported), `dotnet ef migrations has-pending-model-changes --no-build`,
+  `npm run test:ci` and `npm run build`. `-SkipBackend` or `-SkipFrontend` runs one side only; it
+  runs `npm ci` when `node_modules` is missing. Backend total: **142 tests** (Domain 14,
+  Application 30, Infrastructure 5, API integration 93).
+- Integration tests use `WebApplicationFactory` + in-memory EF (no SQL Server) in the `Testing`
+  environment. `ApiFactory.JwtKey` is a fixed test-only HS256 key; `AuthAccessTests.cs` mints
+  tokens with `JsonWebTokenHandler` (issuer/audience `crave-district`, `ClaimTypes.Role`) to cover
+  anonymous `401`, wrong-role `403`, allowed-role access and malformed-input `400`s across the
+  staff routes without seeding Identity.
+- Client tests: `@angular/build:unit-test` builder with Vitest 5.1.2 + happy-dom 21.0.4,
+  `tsconfig.spec.json`, scripts `test`/`test:ci`/`test:coverage`; 62 tests across 8 `*.spec.ts`
+  files; v8 coverage baseline statements 35.67%, branches 48.62%, functions 25.49%, lines 29.2%.
+- `.github/workflows/ci.yml` mirrors the gate in two `ubuntu-latest` jobs: `backend` (.NET
+  `10.0.x`, working directory `Server`: tool restore, build `-warnaserror`, test, NuGet audit,
+  pending-model check) and `frontend` (Node 26 with npm cache: `npm ci`, `npm run test:ci`,
+  `npm run build`, uploads `dist/` as `crave-district-web-dist`). Triggers: pushes to `master`,
+  pull requests, manual dispatch; `contents: read`, concurrency cancel-in-progress. YAML validated
+  with `js-yaml`; the first GitHub Actions run was still pending observation at the time of writing.
 
 ## Packages
 - All NuGet versions are declared once in `Server/Directory.Packages.props`; ASP.NET Core, EF Core and

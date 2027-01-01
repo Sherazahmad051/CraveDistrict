@@ -24,6 +24,39 @@ Website `http://localhost:4200`; staff at `/pos/login`, `/kitchen/login`, `/admi
 The API runs at `https://localhost:7100` (Swagger UI at `https://localhost:7100/swagger/index.html`
 in Development). `smoke-test.ps1` creates a real test order: development database only.
 
+## Verify and test
+From the repository root in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\verify.ps1
+```
+
+`verify.ps1` is the single local quality gate: backend tool restore, `dotnet build -warnaserror`
+(0 warnings), **142 backend tests** (Domain 14, Application 30, Infrastructure 5, API integration
+93), NuGet vulnerability audit, EF Core pending-model check, **62 Angular unit tests** (Vitest +
+happy-dom) and the production build. Add `-SkipBackend` or `-SkipFrontend` to run one side. The
+last full run passed in 109 s.
+
+The same checks run in GitHub Actions via `.github/workflows/ci.yml` (backend .NET 10 job and
+frontend Node 26 job) on pushes to `master`, pull requests and manual dispatch; the frontend job
+uploads the `dist` build as an artifact.
+
+Individual commands:
+
+```powershell
+cd Server
+dotnet test CraveDistrict.sln --no-build
+
+cd ..\Client\crave-district-web
+npm run test           # Angular unit tests in watch mode
+npm run test:ci        # single run (CI / verify.ps1)
+npm run test:coverage  # single run + coverage report in coverage/ (gitignored)
+```
+
+Test commands, coverage baseline, CI details and the signed-in QA record are in
+`Documentation/TESTING.md`; the per-file client spec table is in
+`Documentation/FRONTEND_ARCHITECTURE.md`.
+
 ## Frontend API binding
 `Client/crave-district-web/src/environments/environment.ts` and `environment.prod.ts` set
 `apiBaseUrl` and `hubBaseUrl` to `https://localhost:7100`, so the Angular app calls the API
@@ -109,6 +142,8 @@ src/environments/  development and production API/hub base URLs
 src/assets/        images, products, icons, fonts, branding
 ```
 Routes are lazy-loaded per area; the kitchen board receives `OrdersChanged` from `/hubs/orders`.
+Unit tests are co-located `*.spec.ts` files run with the Angular `unit-test` builder (Vitest +
+happy-dom); see `Documentation/TESTING.md`.
 The client keeps JWTs in memory, uses `Authorization: Bearer` only for `/api/*`, sends an
 `Idempotency-Key` on order creation, and never sends prices. Checkout and POS accept an optional
 promo code that is validated on the server before and during order placement. Admin Customers,

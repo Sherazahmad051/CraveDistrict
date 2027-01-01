@@ -37,6 +37,11 @@ no use cases, known security/data-integrity limitations, no automated client tes
 production deployment path, and a long list of documented UX/polish items. This plan closes all of
 them.
 
+Progress note (2027-01-01): **Phase 1 is done** — Angular unit tests (62), 80 new auth/RBAC/validation
+integration tests (142 backend tests total), root `verify.ps1` (green) and `.github/workflows/ci.yml`
+now exist, and the signed-in admin discounts / POS promo QA passed. The baseline description above
+is kept as written; see section 8 for per-phase status.
+
 ## 2. Release gates — what "10/10" means
 
 A release candidate passes only when **all** of these are true:
@@ -136,10 +141,31 @@ implementation pass with verification).
 
 ## 5. Detailed phases
 
-### Phase 1 — Quality gates, unit tests & CI baseline  `[Status: Planned]`
+### Phase 1 — Quality gates, unit tests & CI baseline  `[Status: Done — 2027-01-01]`
 
 **Outcome**: every later phase starts from a repeatable verification harness and the two unverified
 signed-in screens are checked in a real browser.
+
+**Completion evidence (2027-01-01)**
+- Angular test target (`@angular/build:unit-test`, Vitest 5.1.2 + happy-dom 21.0.4, `tsconfig.spec.json`,
+  `test`/`test:ci`/`test:coverage` scripts, v8 coverage) with 8 spec files and **62/62 passing tests**;
+  baseline coverage statements 35.67%, branches 48.62%, functions 25.49%, lines 29.2%.
+- Backend: 80 new integration cases in `AuthAccessTests.cs` (anonymous `401` on 22 staff routes,
+  wrong-role `403`, allowed-role `200`/`404`, unknown/malformed login, order/POS/payment/status/promo
+  model-validation `400`); total **142 backend tests** (Domain 14, Application 30, Infrastructure 5,
+  API integration 93).
+- Root `verify.ps1` ran green end-to-end (109 s): tools restore, `dotnet build -warnaserror`
+  (0 warnings/0 errors), backend tests, NuGet vulnerability audit (8 projects clean),
+  `has-pending-model-changes` clean, frontend tests, production build (zero warnings).
+- `.github/workflows/ci.yml` added: `backend` (.NET 10.0.x) and `frontend` (Node 26) jobs; YAML parsed
+  with `js-yaml`. **First run on GitHub Actions has not been observed yet** — the push that carries
+  this phase triggers it; confirm the two jobs before treating CI as proven.
+- Signed-in browser QA (throwaway QA staff accounts created via the API and deleted afterwards;
+  API run from the CLI in Development): Admin Discounts create/list/edit/delete/validation, POS
+  invalid + valid promo, cash payment, history discount tag, receipt discount row, role redirects
+  for Administrator/Manager/Cashier/Kitchen — all passed with no high/medium defects. QA order
+  `CD-270101-6416A54A`, promo `QAPCT10` and the 4 QA users were deleted; the user's pre-existing
+  order `CD-270101-F6EC1407` was left untouched. Details in `TESTING.md` "Phase 1 signed-in QA".
 
 **Tasks**
 - Add Angular unit/component test target using Angular's `@angular/build:unit-test` builder with
@@ -767,7 +793,7 @@ the final sign-off as pending:
 
 | Phase | Status | Completed on | Evidence / notes |
 |---|---|---|---|
-| 1. Quality gates, unit tests & CI baseline | Planned | — | — |
+| 1. Quality gates, unit tests & CI baseline | Done | 2027-01-01 | 62 client tests (8 spec files), 142 backend tests (API integration 93), `verify.ps1` green, `ci.yml` added (YAML valid; GitHub run pending observation), signed-in QA passed and QA rows removed — see `TESTING.md` |
 | 2. Session & access security | Planned | — | — |
 | 3. Data integrity, concurrency & privacy | Planned | — | — |
 | 4. Catalogue & admin completeness | Planned | — | — |

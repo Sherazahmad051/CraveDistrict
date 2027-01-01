@@ -54,6 +54,14 @@
     usage limit can over-redeem by the number of simultaneous requests; sequential orders stop at
     the limit. Fix with a conditional `UPDATE ... WHERE TimesUsed < UsageLimit` and an atomic
     order+redemption transaction when concurrent counters matter.
+17. Phase 1 quality gates: use Angular's `@angular/build:unit-test` builder with Vitest and
+    happy-dom (co-located `*.spec.ts`, specs excluded from `tsconfig.app.json`); coverage is
+    reported (v8, baseline statements 35.67%) but not gated yet. `AuthStore` stays in-memory until
+    Phase 2 adds refresh tokens, so a page reload deliberately asks staff to sign in again. Backend
+    access-control tests mint HS256 tokens with a fixed test-only key (`ApiFactory.JwtKey`, all
+    zero bytes) and `JsonWebTokenHandler` so RBAC can be tested without SQL or seeding. `verify.ps1`
+    is the single local gate (`-warnaserror`, NuGet audit, EF pending-model check, client tests and
+    build); `.github/workflows/ci.yml` mirrors it in backend (.NET 10) and frontend (Node 26) jobs.
 
 ## Risks
 - Scope is large for one developer: finish one phase before the next.
