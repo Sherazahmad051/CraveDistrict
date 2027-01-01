@@ -1,0 +1,61 @@
+# Roadmap
+
+Last updated: 2026-12-31. Each phase ends with a passing build, tests where they exist, and updated
+documents. Status values: **Done** (verified), **In progress** (usable baseline exists, scope
+below is still open), **Planned** (not started).
+
+This roadmap covers the whole product: Angular client in `Client/crave-district-web`, ASP.NET Core
+API in `Server`, and the SQL Server database. The screen-level brief is in `UI_UX_BLUEPRINT.md`;
+the client implementation is described in `FRONTEND_ARCHITECTURE.md`.
+
+## Current baseline (2026-12-31)
+
+| Layer | What exists now | Evidence |
+|---|---|---|
+| Backend | .NET 10 Clean Architecture solution, 4 source + 4 test projects, EF Core `InitialCreate` applied, JWT staff auth with 4 roles, catalogue, online/POS orders, idempotency, payments, status workflow, kitchen, printing, reports, admin products/categories/users/inventory, SignalR hub, Swagger, CORS, settings/customers/discounts/billing endpoints | `dotnet build` 0 warnings/0 errors; 51/51 tests; 64 baseline endpoint checks plus new-feature live checks; no vulnerable NuGet packages |
+| Client | Angular 22 standalone app with the target feature/core/layout/shared structure, 4 layouts, all previous URLs, storefront connected to the API, POS, kitchen with SignalR, receipt/KOT slips, admin products/categories/users/inventory/customers/settings/reports, role-aware route guards, global toasts/loading bar; environment files bound to `https://localhost:7100` | `npm run build` succeeds with zero warnings; menu route verified live against direct API calls |
+| Database | 25 application/identity tables + migration history; clean seeded state (11 categories, 1 product with 2 variants/3 add-ons, 1 admin user, 4 roles, no orders/payments/stock/customers/discounts/settings) | Applied `20261231092459_InitialCreate`; no pending model changes; no schema change in the latest update |
+| Planned entities | `Customer`, `Discount` and `RestaurantSetting` now have repositories/services/controllers (discounts and billing have no dedicated UI yet); `ProductImage`, `ModifierGroup`, `ModifierOption`, `OrderItemModifier`, `KitchenTicket` remain schema-ready with no use cases or UI | Domain/EF mapping + tables exist; remaining feature folders are reserved |
+
+## Phase plan
+
+| Phase | Scope | Status | Done when / what remains |
+|---|---|---|---|
+| 1. Foundation and design system | Angular workspace, Tailwind v4 tokens (Charcoal/Ember/Mustard/Cream, Barlow Condensed + Inter), 4 area layouts, route map, brand wordmark, shared UI foundations | **In progress** | `ng build` passes and layouts are responsive — done. Open: shared `shared/ui/buttons|inputs|modals|tables|pagination|dropdowns|badges` primitives, product/brand image assets, visual QA at 360/768/1280, optional dark tokens |
+| 2. Public storefront | Home, menu/search/categories, product options, cart, checkout, order tracking, about | **In progress** | All named screens are routed and connected to the live API. Open: real product imagery, filter/sort, quantity on product page, discount code applied to orders and delivery quote (validation API exists), visual tracking timeline + live status, loading skeletons and richer empty states |
+| 3. Backend foundation | Solution split, EF Core model + migration, seeding, Identity/JWT, catalogue read endpoints, admin product/category endpoints | **Done** | Build/tests/migration verified; clean seeded database. Roles are the source of truth for both API and client guards |
+| 4. Ordering, pricing and tracking | Server-side pricing, online order placement with Idempotency-Key, tracking token, order status history, tax/delivery rules | **Done (baseline)** | Order totals recomputed from Product/Variant/Addon data; retry returns the same order; tracking returns only with the token. Open: live tracking updates, quote endpoint, customer accounts |
+| 5. POS | Dashboard, terminal + ticket, table/takeaway, cash/card payment, order history, reprint links | **Done (baseline)** | Cashier completes an order, retries safely, takes payment without double charging. Open: edit quantity/void line, split payments, customer on ticket, applying discounts to bills, pagination/filter, offline-safe queue, printer status |
+| 6. Kitchen display | New/Preparing/Ready board, elapsed time, 15-minute highlight, status actions, SignalR refresh/reconnect | **Done (baseline)** | Status changes appear live and survive refresh; board recovers after reconnect. Open: ticket age sorting, column counts, new-order sound/flash, bump/recall, kitchen theming |
+| 7. Receipt and KOT printing | Print routes outside layouts, receipt and KOT templates, 58/80mm width switch, print CSS | **In progress** | Slips render from API data and are verified by endpoint checks. Real 58mm/80mm printer testing, paper/logo tuning and reprint audit remain |
+| 8. Administration | Products, categories, users, inventory, customers, settings, Orders placeholder; planned modals, modifiers, discounts UI, roles | **In progress** | Working forms for products, category add, users, inventory, customers, settings (restaurant profile, tax, delivery fee, receipt width), reports summary, plus discounts CRUD/validation API. Open: admin Orders screen, discounts UI and order redemption, product images/uploads, variants/modifiers, password reset, audit log, logout/refresh-token UX |
+| 9. Reports | Date-range summary, three KPI cards, four bar lists, empty-range text | **Done (baseline)** | Figures match database totals (backend tests + live checks). Open: exports, dedicated dashboard visuals, comparisons, scheduled reports |
+| 10. Hardening and release | Security, performance, accessibility, responsive QA, printer/device tests, deployment | **Planned** | See `TESTING.md` "Must be fixed before real use": refresh tokens/logout/revocation, production secrets/HTTPS/proxy, hash tracking tokens, rate-limit review, real SQL Server integration tests, Angular unit/component/e2e tests, accessibility audit, Lighthouse budget, backup/restore drill, fresh-machine `setup.ps1` → `start.ps1` → `smoke-test.ps1` |
+| 11. Client quality and testing | Shared UI kit, state coverage, automated tests, documentation upkeep | **Planned** | Component tests for cart/checkout/guards/printing, Playwright (or equivalent) smoke flows for guest/POS/kitchen/admin, visual regression, CI build/test pipeline |
+
+## Recommended order from here
+
+1. **Stabilise and verify the restructured client on real screens** — run through all routes in a
+   browser with the API, confirm role redirects (Administrator all areas; Cashier POS; Kitchen
+   board; Manager no Users/Settings), print slips, and the SignalR reconnect path. Add Angular
+   tests around cart math, checkout idempotency, auth token parsing and guards.
+2. **Finish the day-one admin gaps** — Admin Orders (list/detail/status), Discounts screen plus
+   applying promo codes to order totals, product image handling, and logout controls. Customers and
+   Settings are already wired to the API.
+3. **Finish the public experience** — product imagery, tracking timeline, checkout discount code
+   using `POST /api/v1/discounts/validate` (and order redemption once totals support it), quote
+   support, and skeleton/empty/error polish.
+4. **Kitchen and POS hardening** — counts, sound alerts, edit/void/split payment, printer QA on
+   actual 58mm/80mm paper.
+5. **Release hardening** — refresh-token session, production hosting/secrets, observability,
+   backup/restore, accessibility and performance audits.
+
+## Working definition of done for every phase
+- The relevant screen states (loading, empty, error, success) are implemented and keyboard reachable.
+- URLs and API response shapes already in use keep working; new routes/links are added to
+  `UI_UX_BLUEPRINT.md`, `FRONTEND_ARCHITECTURE.md` and `API_CONTRACT.md` as appropriate.
+- `dotnet build Server/CraveDistrict.sln`, `dotnet test Server/CraveDistrict.sln` (when backend
+  changed) and `npm run build` (in `Client/crave-district-web`) pass.
+- Any schema change ships as a new EF migration under `Persistence/Migrations` with no pending
+  model changes, and `PROJECT_STATUS.md`/`CHANGELOG.md` record what was verified.
+- Screens meet the accessibility/responsive rules in `UI_UX_BLUEPRINT.md`.

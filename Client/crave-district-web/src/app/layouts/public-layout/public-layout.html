@@ -1,0 +1,17 @@
+<div class="flex min-h-dvh flex-col">
+  <header class="flex flex-wrap items-center gap-4 bg-charcoal p-4 text-cream">
+    <a routerLink="/" class="font-display text-2xl font-bold uppercase text-mustard">{{ brand.name }}</a>
+    <nav class="flex flex-wrap gap-1" aria-label="Main">
+      @for (link of links(); track link.path) {
+        <a [routerLink]="link.path" routerLinkActive="bg-ember text-white"
+           [routerLinkActiveOptions]="{ exact: true }"
+           class="rounded-lg px-3 py-3">{{ link.label }}</a>
+      }
+    </nav>
+  </header>
+  <main class="flex-1"><router-outlet /></main>
+  <footer class="bg-charcoal p-6 text-center text-sm text-cream">
+    <p>{{ brand.tagline }}</p>
+    <a routerLink="/about" class="mt-2 inline-block underline">About {{ brand.name }}</a>
+  </footer>
+</div>

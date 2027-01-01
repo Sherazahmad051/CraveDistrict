@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@theme {
+  --color-charcoal: #16110F;
+  --color-ember: #D7352A;
+  --color-mustard: #F5B82E;
+  --color-cream: #FFF6E9;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+}
+
+body { @apply bg-cream text-charcoal font-sans; }
+h1, h2 { @apply font-display uppercase tracking-wide; }
+:focus-visible { @apply outline-2 outline-offset-2 outline-mustard; }
+
+/* ThemeService mirrors the user's preference here. The light palette is the
+   default; the dark attribute is the hook for the planned dark token pass. */
+html[data-theme="dark"] { color-scheme: dark; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

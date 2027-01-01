@@ -1,1 +1,110 @@
-# Server
+# CRAVE DISTRICT
+| Folder | Content |
+|---|---|
+| `Client/crave-district-web` | Angular 22 app: website, POS, kitchen, admin |
+| `Server` | .NET 10 solution (`CraveDistrict.sln`): API, Clean Architecture layers and tests |
+| `Documentation` | Architecture, frontend structure, UI/UX blueprint, roadmap, API contract, database design, status and testing |
+
+## Database
+SQL Server Express instance `localhost\SQLEXPRESS`, database `CraveDistrictDb`.
+The development connection string lives in `Server/CraveDistrict.API/appsettings.Development.json`
+(and can be overridden with `dotnet user-secrets`). On startup in Development the API applies
+pending EF Core migrations and seeds the staff roles, an admin user and the starter menu.
+
+## Run
+Needs .NET 10 SDK, SQL Server Express, Node.js (22.22.3+, 24.15+ or 26) and internet access.
+
+1. `powershell -ExecutionPolicy Bypass -File .\setup.ps1` (once)
+2. `powershell -ExecutionPolicy Bypass -File .\start.ps1`
+
+Website `http://localhost:4200`; staff at `/pos/login`, `/kitchen/login`, `/admin/login`.
+The API runs at `https://localhost:7100` (Swagger UI at `https://localhost:7100/swagger/index.html`
+in Development). `smoke-test.ps1` creates a real test order: development database only.
+
+## Frontend API binding
+`Client/crave-district-web/src/environments/environment.ts` and `environment.prod.ts` set
+`apiBaseUrl` and `hubBaseUrl` to `https://localhost:7100`, so the Angular app calls the API
+directly. The API allows the web origin through its `Frontend` CORS policy
+(`Cors:AllowedOrigins` in `Server/CraveDistrict.API/appsettings.json`, default
+`http://localhost:4200`). `proxy.conf.json` remains as a fallback if both environment URLs are set
+to `''` for a same-origin/relative deployment.
+
+Only one API instance can bind `https://localhost:7100`; stop any running API (Visual Studio or
+`dotnet run`) before starting another.
+
+## Backend architecture
+```
+Server/
+  CraveDistrict.sln
+  CraveDistrict.Domain/          entities, enums, value objects, domain events and exceptions
+  CraveDistrict.Application/     feature use cases, DTOs and interfaces (ports)
+  CraveDistrict.Infrastructure/  EF Core, Identity, repositories, queries and services
+  CraveDistrict.API/             controllers, SignalR hub, middleware, filters, wiring
+  CraveDistrict.Domain.Tests/
+  CraveDistrict.Application.Tests/
+  CraveDistrict.Infrastructure.Tests/
+  CraveDistrict.API.IntegrationTests/
+```
+Dependencies point inward: `API -> Infrastructure -> Application -> Domain`. Domain has no project
+references. NuGet versions are centralised in `Server/Directory.Packages.props`; shared build
+settings are in `Server/Directory.Build.props`. The EF Core CLI tool is pinned in
+`Server/.config/dotnet-tools.json`. See `Documentation/ARCHITECTURE.md` for the full layout.
+
+Composition and registrations:
+- `Application/DependencyInjection.cs` registers the use-case services: `ICategoryService`,
+  `IProductService`, `IOrderService`, `IPosService`, `ISettingsService`, `ICustomerService`,
+  `IDiscountService`, `IBillingService`.
+- `Infrastructure/DependencyInjection.cs` registers the DbContext and unit of work, Identity, the
+  repositories (`ICategoryRepository`, `IProductRepository`, `IOrderRepository`,
+  `ICustomerRepository`, `IRestaurantSettingRepository`, `IDiscountRepository`) and the
+  infrastructure services (`IAdminService`, `IKitchenQuery`, `IReportQuery`, `IIdentityService`,
+  `ICurrentUserService`, `IDateTimeService`, `IFileStorageService`).
+- Controllers are discovered by `AddControllers` in the API project (`Auth`, `Categories`,
+  `Products`, `Orders`, `POS`, `Payments`, `Kitchen`, `Print`, `Reports`, `Inventory`, `Users`,
+  `Settings`, `Customers`, `Discounts`, `Billing`).
+
+Endpoints added on top of the original contract (details in `Documentation/API_CONTRACT.md`):
+`GET /api/v1/settings` (public), `PUT /api/v1/admin/settings` (Administrator),
+`/api/v1/admin/customers` CRUD/search (Administrator, Manager), `POST /api/v1/discounts/validate`
+(public) and `/api/v1/admin/discounts` CRUD (Administrator, Manager), and
+`GET /api/v1/billing/orders/{number}` (Administrator, Manager, Cashier). Saved settings drive
+tax/delivery pricing for new orders and the restaurant details/width on printed receipts; discounts
+are validated but not yet applied to order totals.
+
+```powershell
+cd Server
+dotnet tool restore
+dotnet build CraveDistrict.sln
+dotnet test CraveDistrict.sln
+dotnet ef migrations add <Name> --project CraveDistrict.Infrastructure --startup-project CraveDistrict.API --output-dir Persistence\Migrations
+dotnet ef database update --project CraveDistrict.Infrastructure --startup-project CraveDistrict.API
+```
+
+```powershell
+cd Client\crave-district-web
+npm install
+npm run build
+npm start
+```
+
+## Frontend architecture
+```
+Client/crave-district-web/src/app/
+  core/          auth store/service, guards, interceptors, SignalR, app config, notifications, theme
+  layouts/       public-layout, pos-layout, kitchen-layout, admin-layout
+  features/      storefront, catalog, orders, pos, kitchen, billing, reports, admin, authentication
+  shared/        ui/loaders, validators, utilities and reserved UI primitives
+src/environments/  development and production API/hub base URLs
+src/assets/        images, products, icons, fonts, branding
+```
+Routes are lazy-loaded per area; the kitchen board receives `OrdersChanged` from `/hubs/orders`.
+The client keeps JWTs in memory, uses `Authorization: Bearer` only for `/api/*`, sends an
+`Idempotency-Key` on order creation, and never sends prices. Admin Customers and Admin Settings
+screens are wired to the API; Admin Orders is still a placeholder. See
+`Documentation/FRONTEND_ARCHITECTURE.md` for the full folder/state/data-flow map,
+`Documentation/UI_UX_BLUEPRINT.md` for the product UI/UX brief and `Documentation/PROJECT_ROADMAP.md`
+for what is built versus planned.
+
+The migration `20261231092459_InitialCreate` lives in
+`Server/CraveDistrict.Infrastructure/Persistence/Migrations`; the database is already migrated on
+this machine.

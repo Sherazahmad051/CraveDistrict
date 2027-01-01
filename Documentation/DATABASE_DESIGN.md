@@ -1,0 +1,70 @@
+# Database Design (single outlet)
+SQL Server Express `localhost\SQLEXPRESS`, database `CraveDistrictDb`. Schema is managed by EF Core
+migrations; the current applied migration is `20261231092459_InitialCreate`. Money defaults to
+`decimal(18,2)`, stock quantities use `decimal(18,3)`, times are UTC `datetime2`, and enums are stored
+as `int`.
+
+## Identity (ASP.NET Core Identity)
+`AspNetUsers`, `AspNetRoles`, `AspNetUserRoles`, `AspNetUserClaims`, `AspNetRoleClaims`,
+`AspNetUserLogins`, `AspNetUserTokens`. These hold staff logins only; passwords are hashed by Identity.
+`ApplicationUser : IdentityUser` and `ApplicationRole : IdentityRole`. Seeded roles: Administrator,
+Manager, Cashier, Kitchen.
+
+## Catalogue
+| Table | Fields and relations |
+|---|---|
+| `Categories` | Id, Name `nvarchar(80)`, Slug `nvarchar(80)` unique, SortOrder int |
+| `Products` | Id, CategoryId FK -> `Categories` (Restrict), Name `nvarchar(120)`, Slug `nvarchar(120)` unique, Sku `nvarchar(40)` unique, Description `nvarchar(1000)`, IsActive bit, IsFeatured bit |
+| `ProductVariant` | Id, ProductId FK cascade, Name `nvarchar(max)`, Price `decimal(18,2)` |
+| `ProductAddon` | Id, ProductId FK cascade, Name `nvarchar(max)`, Price `decimal(18,2)` |
+| `ProductImage` (planned) | Id, ProductId FK cascade, Path `nvarchar(300)`, SortOrder int |
+| `ModifierGroup` (planned) | Id, Name `nvarchar(100)`, MinSelect int, MaxSelect int |
+| `ModifierOption` (planned) | Id, ModifierGroupId FK cascade, Name `nvarchar(120)`, PriceDelta `decimal(18,2)` |
+
+## Ordering and payments
+| Table | Fields and relations |
+|---|---|
+| `Orders` | Id, Number `nvarchar(30)` unique, IdempotencyKey `nvarchar(64)` unique, TrackingToken `nvarchar(max)` (random secret, stored as issued), Type int, Status int, CustomerName, Phone, Address?, TableNumber?, Subtotal, Tax, DeliveryFee, Total, CreatedAt, RowVersion (`timestamp`) |
+| `OrderItem` | Id, OrderId FK cascade, ProductId int (no FK), Name, Variant, Addons (comma-separated text), UnitPrice, Quantity int, LineTotal |
+| `OrderStatusHistory` | Id, OrderId FK cascade, From int, To int, UserId, At. Replaces the old `OrderStatusChange` entity; table name in the schema stays `OrderStatusHistory` |
+| `OrderItemModifier` (planned) | Id, OrderItemId FK cascade, NameSnapshot `nvarchar(200)`, PriceSnapshot `decimal(18,2)`, Quantity int |
+| `Payment` | Id, OrderId FK cascade + unique (one payment per order), Method int, Amount, Tendered, Change, UserId, At |
+
+## Inventory and other tables
+| Table | Fields and relations |
+|---|---|
+| `InventoryItem` | Id, Name `nvarchar(80)` unique, Unit `nvarchar(max)`, Quantity `decimal(18,3)`, ReorderLevel `decimal(18,3)`, RowVersion (`timestamp`) |
+| `StockTransaction` | Id, InventoryItemId FK cascade, Type int, Change `decimal(18,3)`, Balance `decimal(18,3)`, Reason, UserId, At (owned collection of `InventoryItem`) |
+| `Customer` | Id, Name `nvarchar(120)`, Phone `nvarchar(20)` indexed (unique checked by the service), UserId `nvarchar(450)`? |
+| `KitchenTicket` (planned) | Id, OrderId unique, Number `nvarchar(30)`, AcceptedAt?, ReadyAt? |
+| `Discount` | Id, Code `nvarchar(40)` unique (stored uppercase), Type int, Value `decimal(18,2)`, ValidFrom?, ValidTo?, MinOrder `decimal(18,2)`, UsageLimit int?, TimesUsed int |
+| `RestaurantSetting` | Id, Name `nvarchar(120)`, Address `nvarchar(300)`, Phone `nvarchar(40)`, TaxRate `decimal(18,2)` (fraction), DeliveryFee `decimal(18,2)`, ReceiptWidthMm int. Single row; no row yet means configuration defaults apply. |
+
+`Customer`, `Discount` and `RestaurantSetting` are now used by the Customers, Discounts and Settings
+controllers/services. `KitchenTicket`, `ProductImage`, `ModifierGroup`, `ModifierOption` and
+`OrderItemModifier` are mapped and present in the schema but have no feature endpoints yet. The
+`Billing` controller reads bills from orders; it does not add a table.
+
+## Indexes
+- `Categories.Slug` unique.
+- `Products.Slug` and `Products.Sku` unique; `Products.CategoryId` indexed.
+- `ProductVariant.ProductId`, `ProductAddon.ProductId`, `ProductImage.ProductId`, `ModifierOption.ModifierGroupId`.
+- `Orders.Number` and `Orders.IdempotencyKey` unique; `Orders(Status, CreatedAt)`.
+- `OrderItem.OrderId`, `OrderStatusHistory.OrderId`, `OrderItemModifier.OrderItemId`.
+- `Payment.OrderId` unique; `StockTransaction.InventoryItemId`; `InventoryItem.Name` unique.
+- `Customer.Phone`, `KitchenTicket.OrderId` unique, `Discount.Code` unique.
+- Standard Identity indexes.
+
+## Rules and seeded state
+- Delete behaviour: order -> items/history/payment and product -> variants/addons/images cascade;
+  products -> category is Restrict (deactivate products instead of deleting categories in use).
+- `InventoryItem.Apply` records every change as a `StockTransaction`; stock cannot go below zero.
+  `Adjustment` sets the counted quantity rather than adding to it.
+- Current order writes save the order, items, history and payment through EF Core change tracking;
+  the unique `IdempotencyKey` index makes concurrent retries return the original order. A single
+  transaction covering discounts and kitchen tickets arrives with those features.
+- Development seed on an empty database: 11 categories (`burgers`, `pizza`, `wraps`, `sandwiches`,
+  `chicken`, `sides`, `snacks`, `drinks`, `shakes`, `desserts`, `deals`), one product `Zinger Burger`
+  (`BRG-001`) with Regular 450 / Large 550 and add-ons Extra Cheese 80, Extra Patty 150, Extra Sauce 30.
+  The administrator account comes from `Seed:Email` / `Seed:Password`.
+- Recipe deduction is not designed beyond a future `RecipeItem` table.
