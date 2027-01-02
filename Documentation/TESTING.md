@@ -1,6 +1,6 @@
 # Testing and production readiness
 
-Last updated: 2027-01-01 (Phase 1 — quality gates, unit tests & CI baseline).
+Last updated: 2027-01-02 (Phase 2 — session & access security).
 
 ## Automated
 
@@ -18,8 +18,8 @@ powershell -ExecutionPolicy Bypass -File .\verify.ps1 -SkipFrontend   # backend 
 when the output reports vulnerable packages); `dotnet ef migrations has-pending-model-changes
 --project CraveDistrict.Infrastructure --startup-project CraveDistrict.API --no-build`;
 `npm run test:ci`; and `npm run build`. It runs `npm ci` first when `node_modules` is missing, prints
-each step, and exits non-zero on the first failure. The last full run (2027-01-01) passed in 109 s
-with 0 warnings / 0 errors.
+each step, and exits non-zero on the first failure. The last full run (2027-01-02, Phase 2) passed
+in 111 s with 0 warnings / 0 errors.
 
 Individual commands (from the repository root unless noted):
 
@@ -44,13 +44,16 @@ npm run build
 |---|---:|---|
 | `Server/CraveDistrict.Domain.Tests` | 14 | Order status transitions/history, discount snapshot/total recalculation and discount guards (blank code, over-subtotal, applied twice), payments and change, starting price, stock in/out/adjustment and negative-stock guard |
 | `Server/CraveDistrict.Application.Tests` | 30 | `OrderService` pricing/delivery/idempotency/validation plus promo codes (percentage before tax, fixed amount keeping delivery fee, invalid/usage-limit rejection without saving, idempotent retry counting once), `PosService` counter rules/payment/discount code, `ProductService` mapping and lookup, `SettingsService` defaults/update/validation, `CustomerService` CRUD/search, `DiscountService` CRUD/validation rules, `BillingService` bill mapping with discount |
-| `Server/CraveDistrict.Infrastructure.Tests` | 5 | `ReportQuery` totals/exclusions/empty day, every planned entity mapped to its table, `DateTimeService` |
-| `Server/CraveDistrict.API.IntegrationTests` | 93 | 13 feature tests (public catalogue, settings defaults, discount validation, order with promo priced on the server and usage counted once on retry, unknown promo code rejected, admin/auth challenges for customers/discounts/billing, CORS preflight, tracking 404) plus 80 baseline access-control/validation cases in `AuthAccessTests.cs`: anonymous `401` on 22 staff routes, garbage bearer `401`, wrong-role `403` for 22 role/route combinations, allowed-role `200`/`404` for 16 combinations, unknown login `401`, malformed login `400`, order `Idempotency-Key`/body validation `400` with no order saved, POS key/body/counter-rule `400` with detail strings, malformed payment body `400`, unknown status name `400`, malformed promo validation `400` |
+| `Server/CraveDistrict.Infrastructure.Tests` | 8 | `ReportQuery` totals/exclusions/empty day, `DateTimeService`, every planned entity mapped to its table (now including `RefreshToken`), `RefreshTokenCodec` (64-byte random token, 86-char base64url, SHA-256 lowercase hex, hash round-trip and uniqueness) |
+| `Server/CraveDistrict.API.IntegrationTests` | 115 | 13 feature tests (public catalogue, settings defaults, discount validation, order with promo priced on the server and usage counted once on retry, unknown promo code rejected, admin/auth challenges for customers/discounts/billing, CORS preflight, tracking 404) plus 89 baseline access-control/validation cases in `AuthAccessTests.cs` (anonymous `401` on staff routes incl. the new admin reset-password/role/change-password routes, garbage bearer `401`, wrong-role `403` for role/route combinations, allowed-role `200`/`404`, unknown/malformed login `400`, order `Idempotency-Key`/body validation `400` with no order saved, POS key/body/counter-rule `400` with detail strings, malformed payment body `400`, unknown status name `400`, malformed promo validation `400`) plus 13 Phase 2 session tests in `SessionAuthTests.cs` (login sets `{ accessToken }` + HttpOnly/Secure/SameSite=None/Path cookie; refresh rotates the cookie and rejects replay + revokes the family; logout revokes and is idempotent; change-password revokes other sessions, rejects a wrong current password with `Current password is incorrect.` and validates the password policy; admin reset-password and role change revoke sessions, block self role change and unknown roles; disable/enable blocks login and old tokens; stale `stamp` returns `401` with `The session is no longer valid. Sign in again.`) |
 
-Total: **142 backend tests**. The integration tests use `WebApplicationFactory` with an in-memory
-database (no SQL Server and no seeding) and run in the `Testing` environment; `ApiFactory.JwtKey` is
-a test-only HS256 key so `AuthAccessTests` can mint tokens with `JsonWebTokenHandler` and a chosen
-role without touching Identity or SQL.
+Total: **167 backend tests**. The integration tests use `WebApplicationFactory` with an in-memory
+database (no SQL Server and no seeding) and run in the `Testing` environment; `ApiFactory` ignores
+`InMemoryEventId.TransactionIgnoredWarning` for the transaction in role changes. `ApiFactory.JwtKey`
+is a test-only HS256 key; `AuthAccessTests` mints stamp-less tokens with `JsonWebTokenHandler` and a
+chosen role (JWT `OnTokenValidated` skips tokens without a `stamp` claim, so they still work without
+Identity seeding), while `SessionAuthTests` signs in through the real endpoints to get stamped
+tokens/cookies.
 
 ### Frontend tests
 
@@ -63,20 +66,24 @@ build and lazy chunks are unaffected. Dev dependencies: `vitest` 5.1.2, `happy-d
 
 | Spec file | Tests | Covers |
 |---|---:|---|
-| `core/auth/auth.store.spec.ts` | 8 | JWT role/expiry/subject parsing (array and single role claims, both claim URIs, whitespace-only roles dropped), `isAuthenticated`/`hasRole`, `setToken`/`clear` |
-| `core/guards/guards.spec.ts` | 12 | `adminGuard`/`kitchenGuard`/`staffGuard` redirects, `roleGuard` for Administrator/Manager/Cashier/Kitchen, `permissionGuard` redirect target |
+| `core/auth/auth.store.spec.ts` | 8 | JWT role/expiry/subject parsing (array and single role claims, both claim URIs, whitespace-only roles dropped), `expiresAt`, `isAuthenticated`/`hasRole`, replacing/clearing the session |
+| `core/auth/auth.service.spec.ts` | 20 | Login stores the token; restore silent without cookie / exchanges cookie / keeps in-memory session / stays quiet when offline; single-flight refresh shared by concurrent callers; transient refresh keeps the session; logout clears + revokes + area login + swallows network errors; change-password posts with bearer and clears on success, stays quiet on validation error; `handleSessionExpired` notifies/redirects once and does nothing for guests; `loginUrlFor`; proactive timer fires before expiry, refreshes halfway for short tokens, ends session on 401, retries in 30 s on transient failure; logout stops the timer |
+| `core/interceptors/auth.interceptor.spec.ts` | 9 | Bearer only on API requests (not auth endpoints/foreign URLs); guest 401 not refreshed/toasted; concurrent 401s share one refresh and retry with the new token; refresh 401 ends the session with one notice; retried 401 ends the session; transient refresh failure keeps session and surfaces the original 401; 403 does not clear; 5xx/network toasts; failed login stays inline with no toast/navigation |
+| `core/guards/guards.spec.ts` | 12 | `adminGuard`/`kitchenGuard`/`staffGuard` redirects, `roleGuard` for Administrator/Manager/Cashier/Kitchen, `permissionGuard` redirect target, permission map |
+| `features/authentication/change-password/change-password.spec.ts` | 6 | Mismatched confirmation and required fields rejected before the API call; server detail shown inline and stays on page; generic fallback; disabled while saving then success toast + `/pos/login`; kitchen-only staff sent to `/kitchen/login` |
 | `features/storefront/cart/cart.store.spec.ts` | 12 | Merge of identical lines, quantity clamp, removal, subtotal/count, persistence, stale or corrupt `localStorage` handling |
-| `features/pos/pos.store.spec.ts` | 13 | Idempotency-key rotation on ticket/promo change, retry reuses the key, reset clears promo and key, error messages keep the ticket |
+| `features/pos/pos.store.spec.ts` | 11 | Idempotency-key rotation on ticket/promo change, retry reuses the key, reset clears promo and key, error messages keep the ticket, payment flow |
 | `features/orders/order.store.spec.ts` | 6 | Same payload reuses the key, changed payload rotates it, errors keep the cart |
 | `features/billing/receipts/receipt-slip.spec.ts` | 7 | Receipt rendering incl. discount row and totals |
+| `shared/ui/session-menu/session-menu.spec.ts` | 2 | Renders nothing for guests; shows Change password + Sign out for a signed-in session |
 | `shared/validators/phone.validator.spec.ts` | 3 | Phone validator acceptance/rejection |
 | `features/kitchen/preparation-status/preparation-status.spec.ts` | 3 | Kitchen status labels and helpers |
 
-Total: **62 client tests in 8 files** (~4.5 s for `npm run test:ci`). Coverage baseline from
-`npm run test:coverage` (v8, `src/app/**/*.ts`, specs/config/environments excluded): statements
-35.67% (325/911), branches 48.62% (141/290), functions 25.49% (77/302), lines 29.2% (198/678).
-Reports are written to `Client/crave-district-web/coverage/` (gitignored). Coverage will rise as
-later phases add specs; it is reported, not gated, in Phase 1.
+Total: **99 client tests in 12 files** (~5.4 s for `npm run test:ci`). Coverage from
+`npm run test:coverage` after Phase 2 (v8, `src/app/**/*.ts`, specs/config/environments excluded):
+statements 48.52% (527/1086), branches 65.35% (249/381), functions 36.02% (125/347), lines 43.65%
+(351/804); the Phase 1 baseline was 35.67% / 48.62% / 25.49% / 29.2%. Reports are written to
+`Client/crave-district-web/coverage/` (gitignored). Coverage is reported, not gated yet.
 
 ### CI
 
@@ -103,8 +110,12 @@ locally with an empty `APPDATA`: `Missing setting 'Jwt:Key'`; with a dummy `Jwt_
 passes). Fixed in the workflow by giving **only that step** throwaway `Jwt__Key` and
 `ConnectionStrings__Default` environment values (`has-pending-model-changes` never opens a
 database); the action versions were also bumped off the deprecated Node 20 runtime
-(`checkout@v7`, `setup-dotnet@v6`, `setup-node@v7`, `upload-artifact@v7`). The confirming run is
-triggered by the follow-up push; record its result here once it finishes.
+(`checkout@v7`, `setup-dotnet@v6`, `setup-node@v7`, `upload-artifact@v7`).
+
+**Confirming run** (`53252066983`, on `e556c6f`): **both jobs green** — `Frontend (Angular 22)` and
+`Backend (.NET 10)` passed all steps including the EF pending-model check with the step-only
+throwaway `Jwt__Key`/`ConnectionStrings__Default` values. Phase 2's push is verified the same way
+after commit.
 
 ## Live checks
 - Start the API (`.\start.ps1` or `dotnet run --project CraveDistrict.API --launch-profile https`
@@ -223,7 +234,8 @@ defects found.**
   `/admin/reports`, `/admin/discounts`, `/pos/billing`, `/kitchen/orders`.
 
 **Known behaviour noted during QA (not defects; mapped to later phases)**
-- Page refresh signs staff out (in-memory JWT, no refresh tokens) — Phase 2.
+- Page refresh signs staff out (in-memory JWT, no refresh tokens) — Phase 2. *(Resolved in Phase 2:
+  sessions are restored from the HttpOnly refresh cookie; see "Phase 2 browser QA" below.)*
 - `/admin/orders` is still a placeholder screen — Phase 6.
 - The SignalR access token appears in the hub URL query string (by design for WebSockets; server
   log redaction is planned) — Phase 3.
@@ -239,16 +251,146 @@ ProductAddon 3, AspNetUsers 1, AspNetRoles 4, InventoryItem 0, Customer 0, Resta
 The remaining order is the user's own website order `CD-270101-F6EC1407` (untouched). The CLI API
 was stopped afterwards so port 7100 is free for Visual Studio.
 
+### Phase 2 live API QA (2027-01-02)
+
+Setup: CLI API in Development on `https://localhost:7100` (default `Auth:AccessTokenMinutes=30`,
+`Auth:RefreshTokenDays=7`), temporary script `phase2-qa.ps1` in the session temp folder (not
+committed), seeded admin credentials read from user-secrets in memory only (never printed); the
+login rate limit (5/min/IP) is paced by the script. Throwaway users `qa.cashier@crave.test` and
+`qa.kitchen@crave.test` were created through `POST /api/v1/admin/users`. **Result: 78 checks
+passed, 0 failed.**
+
+**Login shape and refresh cookie**
+- Seeded admin login `200`; body was exactly `{ "accessToken": "..." }` (no refresh token in JSON);
+  `Set-Cookie` set `crave_refresh` to an 86-char opaque value with `HttpOnly`, `Secure`,
+  `SameSite=None`, `Path=/api/v1/auth` and an expiry; the access token carried `sub`, `stamp` and
+  the role claim; the refresh token value differed from the access token.
+- QA users created (`204`), listed as active `Cashier` / `Kitchen`.
+
+**Refresh rotation and reuse detection**
+- `qa.cashier` login `200`; access token worked on `GET /orders`; `POST /auth/refresh` `200` with
+  body `{ accessToken }` only, rotated the cookie to a new value, re-set the scoped cookie, and the
+  rotated access token worked on `GET /orders`.
+- Replaying the old (rotated) cookie returned `401`; replaying the new cookie afterwards also
+  returned `401` (family revoked); SQL showed that family had 2 rows, both with `RevokedAt` set.
+
+**Logout**
+- Logout returned `204`, cleared the cookie (`crave_refresh=` with a past expiry), and replaying
+  the logged-out cookie on `/auth/refresh` returned `401`. Logout with no cookie / an unknown cookie
+  returned `204` (idempotent).
+
+**Change password (signed-in staff)**
+- Anonymous `401`; wrong current password `400` with `application/problem+json` detail
+  `Current password is incorrect.`; weak new password `400` (Identity policy); failed attempts kept
+  the session usable.
+- Valid change returned `204` and cleared the caller's cookie; the old access token then returned
+  `401`, the old refresh cookie returned `401`, the old password login returned `401`, the new
+  password login returned `200`, and the user's `SecurityStamp` had changed.
+
+**Admin reset password**
+- Non-admin caller `403`; weak password `400`; unknown user `400` detail `User not found.`;
+  Administrator `204`. The target's live access token and refresh cookie returned `401` immediately,
+  the pre-reset password login returned `401`, and the temporary password login returned `200`.
+
+**Role change**
+- Non-admin `403`; changing own role `400` `You cannot change your own role.`; unknown role `400`
+  `Unknown role.`; Administrator `204`. The target's old access token and refresh cookie returned
+  `401`; login `200` issued a token with the new role (`Manager`); `GET /admin/users` with that
+  Manager token returned `403`; the admin user list showed the new role.
+
+**Disable / enable**
+- Disable `204`; the user's access token and refresh cookie returned `401`; login returned `401`.
+  Enable `204`; the old access token still returned `401` (stamp changed); a fresh login after
+  re-enabling returned `200`.
+
+**Table hygiene**: exactly one active refresh token for `qa.cashier` after the flow; every
+`RefreshToken.TokenHash` was 64-char lowercase hex; the raw token values were never found in the
+table; 11 rows total at that point; the QA admin session was logged out and its cookie rejected.
+
+**Cleanup**: all `RefreshToken` rows and all `qa.*@crave.test` users were deleted with `sqlcmd`;
+verified baseline returned: AspNetUsers 1 (`Admin123@gmail.com`, Administrator), RefreshToken 0,
+Orders 1 (`CD-270101-F6EC1407`, Pending, Rs. 1600, Sheraz Ahmad, 03045966086, 2 items), OrderItem 2,
+OrderItemModifier 0, Payment 0, OrderStatusHistory 0, KitchenTicket 0, Discount 0, Categories 11,
+Products 1, ProductVariant 2, ProductAddon 3, AspNetRoles 4, InventoryItem 0, Customer 0,
+RestaurantSetting 0, StockTransaction 0.
+
+### Phase 2 browser QA (2027-01-02)
+
+Setup: CLI API restarted in Development with `Auth__AccessTokenMinutes=0.2` (12-second access
+tokens) to exercise expiry/refresh; Angular dev server on `http://localhost:4200`; a QA browser tab
+opened without focusing it (the user's two `/menu` tabs were untouched), closed afterwards. QA
+users were the throwaway `qa.admin@crave.test` (Administrator, created via API),
+`qa.cashier@crave.test` (Manager) and `qa.kitchen@crave.test` (Kitchen). **Result: all checks
+passed; no high or medium defects.**
+
+**Cashier/Manager session (`/pos/login` → `/pos/billing`)**
+- Signed in with `qa.cashier@crave.test` / temporary password → landed on `/pos/billing`; header
+  showed session menu `Change password` and `Sign out`; `localStorage`, `sessionStorage` and
+  `document.cookie` were all empty.
+- Reloaded the page → one `POST /api/v1/auth/refresh` restored the session and the page stayed on
+  `/pos/billing` with the session menu visible.
+- With 12-second access tokens, proactive refreshes were observed at ~6.4 s, 12.4 s, 18.4 s,
+  24.4 s, 30.4 s and 36.4 s; after the access token had expired, SPA navigation to `/pos/orders`
+  worked without errors and listed `CD-270101-F6EC1407 | Pending | Rs. 1,600 | Unpaid`.
+- Session menu → **Change password** opened `/account/password` (standalone screen, no layout
+  header). Mismatched confirmation showed the inline error `New password and confirmation do not
+  match.` Changing to `Qa-Browser-2027!x` sent `POST /api/v1/auth/change-password` → `204`, cleared
+  the session, redirected to `/pos/login`, made no further refresh calls, and a reload stayed
+  signed out.
+- Old password login showed inline `Sign in failed. Check your details and that the API is
+  running.` with no toast; the new password signed in and landed on `/pos/billing`.
+- **Sign out** cleared the session and went to `/pos/login`; SPA navigation to `/pos/billing`
+  redirected back to `/pos/login`; reloading triggered one restore `401` and stayed signed out.
+
+**Kitchen session (`/kitchen/login` → `/kitchen/orders`)**
+- Signed in as `qa.kitchen@crave.test` at `/kitchen/login` → `/kitchen/orders` with the session
+  menu in the header. Change password link → `/account/password` (standalone, no header); changed
+  to `Qa-Kitchen-2027!x` → toast (role `status`) `Password changed. Sign in again with your new
+  password. Dismiss` and redirect to `/kitchen/login`; the session menu was gone.
+
+**Administrator users screen (`/admin/login` → `/admin/users`)**
+- Signed in as `qa.admin@crave.test` → `/admin/products`; header nav Users → `/admin/users`
+  listed 4 rows (`Admin123@gmail.com | Administrator`, `qa.admin@crave.test | Administrator`,
+  `qa.cashier@crave.test | Manager`, `qa.kitchen@crave.test | Kitchen`), each with Disable and
+  Reset password.
+- Opened Reset password on the cashier row: inline form with input
+  `aria-label="Temporary password for qa.cashier@crave.test"` and Set password / Cancel; empty
+  submit showed `Enter a temporary password.` and kept the form open; entering
+  `Qa-Reset-2027!x` → `Saved.`, form closed, list reloaded.
+- A live `qa.cashier` API session created before the reset: old access token `401`, old refresh
+  cookie `401`, login with the temporary password `200`.
+- Admin Sign out → `/admin/login`; SPA navigation to `/admin/users` redirected to `/admin/login`.
+- Admin changed the cashier password via API to `Qa-Reset2-2027!x` while the cashier was signed in
+  in the browser with `Qa-Reset-2027!x`; the browser's next SPA navigation to `/pos/orders` was
+  rejected on refresh → error toast (role `alert`) `Your session has expired. Sign in again.
+  Dismiss`, redirected to `/pos/login`, session menu gone, storage empty.
+
+**Cleanup**: QA tab closed; CLI API stopped and port 7100 freed (0 listeners, process gone);
+`RefreshToken` rows and `qa.%@crave.test` users deleted; baseline counts verified as in the live API
+QA cleanup above (the user's order `CD-270101-F6EC1407` untouched); temporary token files removed.
+
 ## Manual
 Frontend checklist (after `start.ps1`, API + `ng serve` running):
 - [ ] Public pages `/`, `/menu`, `/menu/:category`, `/product/:slug`, `/cart`, `/checkout`, `/about`
       and an unknown URL render in the public layout; header/footer links work
-- [ ] Staff logins at `/pos/login`, `/kitchen/login`, `/admin/login` land on `/pos/billing`,
+- [x] Staff logins at `/pos/login`, `/kitchen/login`, `/admin/login` land on `/pos/billing`,
       `/kitchen/orders` and `/admin/products`; guarded URLs redirect to the right login when signed out
-      (Phase 1 QA verified the three landing pages and `/admin/*` redirect when signed out; POS and
-      Kitchen signed-out redirects still to be walked manually)
+      (Phase 1 QA verified the three landing pages and `/admin/*` redirect; Phase 2 browser QA verified
+      `/pos/billing` and `/admin/users` redirects after sign-out for POS and Admin)
 - [x] Role redirects: Cashier to `/admin/products` → `/admin/login`; Kitchen to `/admin/*` →
-      `/admin/login`; Manager to `/admin/users` or `/admin/settings` → `/admin/products` (Phase 1 QA)
+      `/admin/login`; Manager to `/admin/users` or `/admin/settings` → `/admin/products` (Phase 1 QA;
+      Phase 2 API QA also checked a Manager token is `403` on `/admin/users`)
+- [x] Session: reload keeps staff signed in via `/auth/refresh`; token expiry refreshes transparently
+      (proactive timer and 401 retry); Sign out in the session menu revokes the refresh family and
+      returns to the area login; tokens never appear in localStorage/sessionStorage/document.cookie
+      (Phase 2 browser QA)
+- [x] Password lifecycle: `/account/password` (session menu link) validates mismatch inline, shows
+      server detail, and on success signs out every device, shows the success toast and lands on the
+      area login; admin Users Reset password inline form revokes the user's sessions immediately;
+      a session revoked elsewhere shows `Your session has expired. Sign in again.` and redirects to the
+      area login (Phase 2 live API + browser QA)
+- [ ] Admin Users: role change UI (API `POST /admin/users/{id}/role` exists and is API-tested; UI is
+      Phase 6)
 - [ ] POS: add item, F9/Create order, cash and card payment, leave-unpaid then pay from Orders;
       retry after stopping the API gives no duplicate order or payment (cash payment verified in
       Phase 1 QA; card, leave-unpaid and retry offline still to be walked)
@@ -281,20 +423,32 @@ Frontend checklist (after `start.ps1`, API + `ng serve` running):
 - [ ] Fresh-machine `setup.ps1` -> `start.ps1` -> `smoke-test.ps1` on a clean checkout
 
 ## Must be fixed before real use
-- Refresh tokens, logout and token revocation; a disabled user's token remains valid for up to 30
-  minutes. No password reset flow yet (Phase 2).
-- Production hosting: HTTPS, same-origin proxy for `/api` and `/hubs`, secrets from environment
-  variables, production migration/first-admin procedure (migrations and seeding currently run only in
-  Development), and protection of `/hubs` access tokens in server logs.
-- Rate limiting is per-connection IP; make it proxy-aware and extend it to tracking/login abuse cases.
+- Production hosting: HTTPS (required by the `Secure` + `SameSite=None` refresh cookie and HSTS),
+  a same-origin proxy for `/api` and `/hubs`, secrets from environment variables, production
+  migration/first-admin procedure (migrations and seeding currently run only in Development),
+  removal/replacement of the dev CORS origins (`Cors:AllowedOrigins`), and protection/redaction of
+  `/hubs` access tokens and auth headers in server logs.
+- Security headers and transport hardening: HSTS, CSP, `X-Content-Type-Options`, `Referrer-Policy`,
+  frame-ancestors (Phase 3).
+- Rate limiting is per-connection IP (in-memory fixed window) and not proxy-aware; make the
+  partition key honour trusted `X-Forwarded-For`/forwarded headers and extend coverage to tracking
+  abuse cases. The refresh/logout/change-password `auth` limit (30/min/IP) and login limit (5/min/IP)
+  are shared per IP and reset on API restart; consider a distributed store for multi-instance
+  hosting.
+- Self-service forgot-password (needs SMTP) and admin role-change UI (Phase 6); expired/revoked
+  `RefreshToken` rows are kept forever (add a cleanup job).
 - Refunds and cancellation of paid orders (not implemented).
 - Discount redemption concurrency: `Discount.TimesUsed` is a plain increment after the order is
   saved, so two distinct simultaneous orders can redeem the last use of a limited code. Sequential
   orders stop at the limit, and an idempotent retry never counts twice. Fix with a conditional
-  update (`WHERE TimesUsed < UsageLimit`) or rowversion plus an atomic order+redemption transaction.
-- Store a hash of the tracking token instead of the token itself.
+  update (`WHERE TimesUsed < UsageLimit`) or rowversion plus an atomic order+redemption transaction
+  (Phase 3).
+- Store a hash of the tracking token instead of the token itself (Phase 3).
+- Startup configuration validation (fail fast on missing/weak `Jwt:Key`, invalid `Auth:*` values,
+  missing connection string) is planned for Phase 3.
 - Real SQL Server integration tests and browser E2E tests: backend integration tests still use
-  in-memory EF (real SQL integration is planned in a later phase of `COMPLETION_PLAN.md`), and
-  there is no Playwright/axe/visual suite yet (Phase 14). Angular unit tests now exist (62 tests in
-  8 spec files) and signed-in QA covered Admin Discounts, the POS promo/payment/receipt flow and
-  role redirects; remaining client test depth grows with each phase.
+  in-memory EF (real SQL integration harness is planned in Phase 3), and there is no
+  Playwright/axe/visual suite yet (Phase 14). Angular unit tests now cover 99 tests in 12 spec files
+  (coverage statements 48.52%, branches 65.35%, functions 36.02%, lines 43.65%); signed-in QA
+  covered Admin Discounts/POS promo/role redirects (Phase 1) and the full session/password
+  lifecycle (Phase 2); remaining client test depth grows with each phase.

@@ -39,8 +39,19 @@ them.
 
 Progress note (2027-01-01): **Phase 1 is done** — Angular unit tests (62), 80 new auth/RBAC/validation
 integration tests (142 backend tests total), root `verify.ps1` (green) and `.github/workflows/ci.yml`
-now exist, and the signed-in admin discounts / POS promo QA passed. The baseline description above
-is kept as written; see section 8 for per-phase status.
+now exist (run `53252066983` on `e556c6f`: both jobs green), and the signed-in admin discounts / POS
+promo QA passed.
+
+Progress note (2027-01-02): **Phase 2 is done** — refresh tokens (hashed, rotating, family reuse
+revocation) in an HttpOnly cookie, `POST /auth/refresh`, `/auth/logout`, `/auth/change-password`,
+admin reset-password and role endpoints, immediate session revocation through the security stamp,
+Angular session restore / single-flight refresh-and-retry / session menu / change-password /
+admin reset-password UI. Backend 167 tests, client 99 tests in 12 spec files; live API QA 78/78 and
+browser QA passed; `verify.ps1` green in 111 s; database back to baseline. The baseline description
+above is kept as written; see section 8 for per-phase status.
+
+Phase 3 starts from this state (data integrity, concurrency & privacy); the next progress note
+will be added when it is verified and committed.
 
 ## 2. Release gates — what "10/10" means
 
@@ -162,7 +173,8 @@ signed-in screens are checked in a real browser.
   audit but failed the EF pending-model check because GitHub runners have no `Jwt:Key` user-secret
   for the EF design-time host. Fixed with step-only throwaway `Jwt__Key`/`ConnectionStrings__Default`
   env values and current action majors (`checkout@v7`, `setup-dotnet@6`, `setup-node@7`,
-  `upload-artifact@7`); confirming run follows the next push (recorded in `TESTING.md`).
+  `upload-artifact@7`); confirming run **`53252066983` on `e556c6f`: both `Backend (.NET 10)` and
+  `Frontend (Angular 22)` jobs green** (recorded in `TESTING.md`).
 - Signed-in browser QA (throwaway QA staff accounts created via the API and deleted afterwards;
   API run from the CLI in Development): Admin Discounts create/list/edit/delete/validation, POS
   invalid + valid promo, cash payment, history discount tag, receipt discount row, role redirects
@@ -207,10 +219,68 @@ signed-in screens are checked in a real browser.
 
 ---
 
-### Phase 2 — Session & access security  `[Status: Planned]`
+### Phase 2 — Session & access security  `[Status: Done — 2027-01-02]`
 
 **Outcome**: staff sessions survive refresh safely, can be revoked, and access ends immediately
 when an account is disabled or its credentials change.
+
+**Completion evidence (2027-01-02)**
+- **Schema**: new EF migration `20270102051352_AddRefreshTokens` adds the `RefreshToken` table
+  (unique `TokenHash` 64-char lowercase hex SHA-256, `FamilyId`/`UserId` indexes, cascade FK to
+  `AspNetUsers`, `CreatedAt`/`ExpiresAt`/`RevokedAt`/`ReplacedByTokenHash`/`SecurityStamp`/
+  `DeviceInfo`/`RowVersion`); applied to `CraveDistrictDb`; `has-pending-model-changes` clean;
+  26 tables (25 before). Raw refresh tokens are never stored.
+- **Backend**: `POST /auth/login` response shape unchanged (`{ accessToken }`) and now sets the
+  `crave_refresh` cookie (`HttpOnly`, `Secure`, `SameSite=None`, `Path=/api/v1/auth`, `IsEssential`,
+  expiry `Auth:RefreshTokenDays` default 7); access JWT lifetime `Auth:AccessTokenMinutes` default
+  30 and claims `sub`, `jti`, `stamp`, role. `POST /auth/refresh` rotates the cookie and returns a
+  fresh access token; replaying a revoked token returns `401` and revokes the whole family.
+  `POST /auth/logout` revokes the family, clears the cookie and is idempotent (`204`).
+  `POST /auth/change-password`, admin `POST /admin/users/{id}/reset-password` and
+  `POST /admin/users/{id}/role` (no self role change, API-only until Phase 6), disabling a user and
+  a successful role change revoke all refresh tokens and change the security stamp. JWT validation
+  (`MapInboundClaims = false`, `OnTokenValidated`) rejects disabled or stamp-stale access tokens
+  immediately with `401` `The session is no longer valid. Sign in again.`; re-enabling does not
+  revive old tokens. New `auth` rate limit 30/min/IP on refresh/logout/change-password (login stays
+  5/min/IP); validation errors return `application/problem+json` (`UseExceptionHandler` ordered
+  outside `GlobalExceptionMiddleware`).
+- **Client**: `AuthStore.expiresAt`; `AuthService.restore()` app initializer restores the session
+  from the cookie via one `/auth/refresh`; single-flight refresh shared across concurrent 401s;
+  proactive refresh timer (`lead = min(60 s, floor(remaining/2))`, minimum 1 s; transient failures
+  retry in 30 s, 401/403 ends the session); auth interceptor refreshes and retries once on `401`;
+  error interceptor silent for auth endpoints; `SessionMenu` (Change password / Sign out) in all
+  four layouts, hidden for guests; standalone `/account/password` `ChangePassword` screen
+  (mismatch/empty inline errors, server detail, success toast + POS or Kitchen login); logout
+  revokes the family and redirects to the area login; session expiry shows
+  `Your session has expired. Sign in again.` once; Admin → Users per-row Reset password inline form
+  (`Enter a temporary password.` / `Saved.`). No tokens in `localStorage`/`sessionStorage`.
+- **Tests**: backend **167** (Domain 14, Application 30, Infrastructure 8, API integration 115 =
+  13 feature + 89 `AuthAccessTests` + 13 `SessionAuthTests`); client **99 tests in 12 spec files**
+  (new `auth.service.spec.ts` 20, `auth.interceptor.spec.ts` 9, `change-password.spec.ts` 6,
+  `session-menu.spec.ts` 2; `auth.store.spec.ts` extended to 8); coverage statements 48.52%,
+  branches 65.35%, functions 36.02%, lines 43.65%.
+- **Gates**: `verify.ps1` green end-to-end in **111 s**, 0 warnings / 0 errors, NuGet audit clean,
+  EF pending-model check clean, production build zero warnings (initial 337.20 kB raw / 90.76 kB
+  transfer). The GitHub Actions run for the Phase 2 commit is checked after push and its result
+  recorded in `TESTING.md`/`PROJECT_STATUS.md`.
+- **Live API QA** (`phase2-qa.ps1`, 78/78 passed): login cookie shape/attributes, rotation, replay
+  `401` + family revocation, logout idempotency, change-password (wrong current password detail,
+  policy, old access/refresh/password invalid, new password works, stamp changed), admin reset and
+  role change (self blocked, unknown role, old tokens `401`, new role claim), disable/enable,
+  hashes-only storage and one active token per fresh login. Details in `TESTING.md`.
+- **Browser QA** (all passed, no high/medium defects; API restarted with
+  `Auth__AccessTokenMinutes=0.2` for 12 s tokens in a separate QA tab; the user's two `/menu` tabs
+  untouched): reload restores the session; proactive refreshes observed; navigation after expiry
+  works; mismatch inline error; change-password success toast and area-login redirect (POS and
+  kitchen-only staff); old password fails inline with no toast; Sign out + guarded navigation +
+  reload stays signed out; admin Reset password row form; session revoked elsewhere shows the
+  expiry toast and redirects. Details in `TESTING.md`.
+- **Cleanup**: QA tab closed, CLI API stopped and port 7100 freed, `RefreshToken` rows and
+  `qa.%@crave.test` users deleted, database verified at baseline (1 admin user, 0 refresh tokens,
+  1 order `CD-270101-F6EC1407` — the user's order, untouched — and the seeded catalogue/roles).
+- **Docs**: `API_CONTRACT.md`, `DATABASE_DESIGN.md`, `ARCHITECTURE.md`, `DECISIONS.md` (#5, #17,
+  new #18), `FRONTEND_ARCHITECTURE.md`, `UI_UX_BLUEPRINT.md`, `TESTING.md`, `PROJECT_STATUS.md`,
+  `COMPLETION_PLAN.md`, `CHANGELOG.md`, `PROJECT_ROADMAP.md`, `README.md`.
 
 **Tasks**
 - Schema: add refresh-token storage (hashed token, user id, created/expires/revoked timestamps,
@@ -796,8 +866,8 @@ the final sign-off as pending:
 
 | Phase | Status | Completed on | Evidence / notes |
 |---|---|---|---|
-| 1. Quality gates, unit tests & CI baseline | Done | 2027-01-01 | 62 client tests (8 spec files), 142 backend tests (API integration 93), `verify.ps1` green, `ci.yml` added (first run: frontend passed; backend EF step missing runner user-secret fixed, confirming run on next push), signed-in QA passed and QA rows removed — see `TESTING.md` |
-| 2. Session & access security | Planned | — | — |
+| 1. Quality gates, unit tests & CI baseline | Done | 2027-01-01 | 62 client tests (8 spec files), 142 backend tests (API integration 93), `verify.ps1` green (109 s), `ci.yml` added (first run: frontend passed; backend EF step missing runner user-secret fixed in `e556c6f`; run `53252066983` on `e556c6f`: **both jobs green**), signed-in QA passed and QA rows removed — see `TESTING.md` |
+| 2. Session & access security | Done | 2027-01-02 | Migration `20270102051352_AddRefreshTokens` (26 tables); 167 backend tests, 99 client tests (12 spec files; statements 48.52%); `verify.ps1` green in 111 s; GitHub Actions run for the Phase 2 commit checked after push (recorded in `TESTING.md`/`PROJECT_STATUS.md`); live API QA 78/78; browser QA passed (reload restore, proactive refresh, 401 retry, logout, change-password, admin reset, revoked-session toast); DB restored to baseline, user's order untouched — see `TESTING.md` "Phase 2 live API QA"/"Phase 2 browser QA" |
 | 3. Data integrity, concurrency & privacy | Planned | — | — |
 | 4. Catalogue & admin completeness | Planned | — | — |
 | 5. Pricing, quotes, deals & order notes | Planned | — | — |

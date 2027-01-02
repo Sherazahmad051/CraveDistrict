@@ -1,12 +1,37 @@
 # API Contract (`/api/v1`)
 All routes below are under `/api/v1` and exchange JSON. Enums accept and return names (for example
-`Takeaway`, `Cash`, `Preparing`). Domain and request errors use ProblemDetails
-(`application/problem+json`); authentication challenges return `401`/`403` without a body. Staff
-routes need `Authorization: Bearer <accessToken>` from `POST /api/v1/auth/login`; access tokens
-expire after 30 minutes. Existing frontend routes and response shapes are unchanged. For how the
-Angular client in `Client/crave-district-web` consumes these routes (auth interceptors, guards,
-`OrderApi`, SignalR service), see `FRONTEND_ARCHITECTURE.md`; for the screens that use them see
-`UI_UX_BLUEPRINT.md`.
+`Takeaway`, `Cash`, `Preparing`). Domain, request and validation errors use ProblemDetails
+(`application/problem+json`) with a `detail` string; authentication challenges return `401`/`403`
+without a body (except a session rejected by the security-stamp check, which returns `401` with
+ProblemDetails detail `The session is no longer valid. Sign in again.`). Staff routes need
+`Authorization: Bearer <accessToken>` from `POST /api/v1/auth/login` (or `POST /api/v1/auth/refresh`);
+access tokens expire after `Auth:AccessTokenMinutes` (default 30 minutes) and refresh tokens after
+`Auth:RefreshTokenDays` (default 7 days). Existing frontend routes and response shapes are
+unchanged; Phase 2 only added a cookie and new endpoints/fields. For how the Angular client in
+`Client/crave-district-web` consumes these routes (auth interceptors, guards, `OrderApi`, SignalR
+service), see `FRONTEND_ARCHITECTURE.md`; for the screens that use them see `UI_UX_BLUEPRINT.md`.
+
+## Sessions and tokens
+- `POST /auth/login` and `POST /auth/refresh` return `{ "accessToken": "<jwt>" }` only. The refresh
+  token travels only in the `crave_refresh` cookie: `HttpOnly`, `Secure`, `SameSite=None`,
+  `Path=/api/v1/auth`, `IsEssential`, with an expiry equal to the refresh-token lifetime (default
+  7 days). Because the cookie is scoped to `/api/v1/auth` it is never sent to `/api/v1/orders` etc.;
+  the browser must send it with credentials (`withCredentials: true` in Angular) to the auth routes.
+- Access-token claims: `sub` (user id; inbound claim mapping is disabled so `sub` stays `sub`),
+  `jti` (random Guid, unique per token), `stamp` (the user's Identity security stamp) and
+  `http://schemas.microsoft.com/ws/2008/06/identity/claims/role` (one per role). `iss`/`aud` are
+  `crave-district`, signed with HS256.
+- Every authenticated request re-checks the token's `stamp` against the current user. A missing or
+  locked-out user or a changed stamp (password change/reset, role change, disable/enable, or an
+  explicit revoke) fails with `401`. Tokens minted without a `stamp` claim (test-only) skip that
+  check.
+- Refresh rotation: each successful refresh revokes the presented row, links it via
+  `ReplacedByTokenHash` and issues a new token in the same family. Replaying an already-rotated or
+  logged-out cookie returns `401` and revokes the whole family (all sessions created from that
+  login). Only SHA-256 hashes are stored server-side.
+- Rate limits (fixed window per IP, `429` when exceeded): `login` 5/minute on `/auth/login`; `auth`
+  30/minute on `/auth/refresh`, `/auth/logout` and `/auth/change-password`; `orders` 10/minute on
+  `POST /orders`.
 
 CORS: the API allows cross-origin requests with credentials from the origins in
 `Cors:AllowedOrigins` (`appsettings.json`, default `http://localhost:4200`), so the Angular dev
@@ -15,7 +40,10 @@ server can call `https://localhost:7100` directly for both `/api/*` and `/hubs/o
 ## Public endpoints
 | Method | Route | Notes |
 |---|---|---|
-| POST | `/auth/login` | Body `{ email, password }`. `200 { accessToken }`; `401` for wrong credentials or a disabled account. Rate limit 5/minute/IP. |
+| POST | `/auth/login` | Body `{ email, password }`. `200 { accessToken }` and sets the `crave_refresh` cookie (new token family); `401` for wrong credentials or a disabled account. Rate limit `login` 5/minute/IP. |
+| POST | `/auth/refresh` | Anonymous; reads the `crave_refresh` cookie. `200 { accessToken }` and rotates the cookie; `401` when the cookie is missing, unknown, expired, revoked/reused, or the user is disabled/stamp changed (the response clears the cookie). Rate limit `auth` 30/minute/IP. |
+| POST | `/auth/logout` | Anonymous; revokes the family of the presented cookie and clears it. Always `204`, including when the cookie is missing or unknown. Rate limit `auth` 30/minute/IP. |
+| POST | `/auth/change-password` | Bearer required. Body `{ currentPassword, newPassword }`; Identity password policy applies (10+ chars, upper/lower/digit/symbol). `204` on success, revokes every refresh token of the user (other devices included), changes the security stamp (existing access tokens stop working) and clears the caller's cookie. `400` ProblemDetails with `detail` (for example `Current password is incorrect.`); `401` when not signed in or the session is no longer valid. Rate limit `auth` 30/minute/IP. |
 | GET | `/categories` | `200 [{ slug, name }]` ordered by `SortOrder`. |
 | GET | `/products?category=&search=&page=1&pageSize=24` | Active products. `page` is clamped to 1..10000 and `pageSize` to 1..100. Each item: `{ id, slug, name, description, category, featured, startingPrice, variants: [{ id, name, price }], addons: [{ id, name, price }] }`; variants sorted by price. |
 | GET | `/products/{slug}` | Same product shape; `404` when missing or inactive. |
@@ -59,7 +87,9 @@ Admin mutations return `204` on success. `ArgumentException` maps to `400`, EF p
 | POST | `/admin/inventory/{id:int}/stock` | Administrator, Manager | Body `{ type: In | Out | Adjustment, amount, reason }`; `Adjustment` sets the counted quantity. `400 Not enough stock.` when stock would go negative. |
 | GET | `/admin/users` | Administrator | `[{ id, email, role, active }]`. |
 | POST | `/admin/users` | Administrator | Body `{ email, password, role }`; role must be Administrator, Manager, Cashier or Kitchen; unknown role or Identity validation failure (including duplicate email) returns `400`. |
-| POST | `/admin/users/{id}/active/{active}` | Administrator | `true` enables, `false` disables (lockout). Administrators cannot disable their own account (`400 You cannot disable your own account.`). Disabling does not revoke an already-issued token; it expires within 30 minutes. |
+| POST | `/admin/users/{id}/active/{active}` | Administrator | `true` enables, `false` disables. Administrators cannot disable their own account (`400 You cannot disable your own account.`). Disabling sets `LockoutEnd` to the maximum date, changes the security stamp and revokes all refresh tokens, so existing access and refresh tokens fail immediately with `401`. Enabling clears the lockout but does not revive old tokens (the stamp changed); the user signs in again. |
+| POST | `/admin/users/{id}/reset-password` | Administrator | Body `{ newPassword }` (Identity policy). Sets a temporary password, changes the security stamp and revokes all of the user's refresh tokens; `204`; the caller's own cookie is cleared when resetting themselves. `400` ProblemDetails with `detail` (`A new password is required.`, `User not found.` or Identity policy text). Rate limit not applied. |
+| POST | `/admin/users/{id}/role` | Administrator | Body `{ role }` (`Administrator`, `Manager`, `Cashier`, `Kitchen`). Replaces the user's single role, changes the security stamp and revokes all refresh tokens, so existing access tokens (including old role claims) and refresh cookies fail immediately; `204`. `400` `Unknown role.`, `You cannot change your own role.` or `User not found.`. No admin UI yet (planned Phase 6); API tested. |
 
 ## Customers (admin)
 Routes require Administrator or Manager. Mutations return `204`; validation and duplicate-phone
@@ -129,6 +159,7 @@ errors return `400` ProblemDetails.
 
 ## Planned work (not implemented)
 The `ProductImage`, `ModifierGroup`, `ModifierOption`, `OrderItemModifier` and `KitchenTicket` tables
-are schema-ready but have no endpoints. Planned but not exposed: auth refresh/logout,
-`orders/quote`, `orders/{id}`, deals, modifiers, applying multiple or stacked discounts, split
-payments/invoices, customer accounts/loyalty/order history, and `reports/sales|products`.
+are schema-ready but have no endpoints. Planned but not exposed: self-service forgot-password
+(needs SMTP), `orders/quote`, `orders/{id}`, deals, modifiers, applying multiple or stacked
+discounts, split payments/invoices, customer accounts/loyalty/order history, and
+`reports/sales|products`.

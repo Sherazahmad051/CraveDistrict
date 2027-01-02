@@ -29,14 +29,14 @@ public class GlobalExceptionMiddleware(RequestDelegate next, ILogger<GlobalExcep
 
             context.Response.Clear();
             context.Response.StatusCode = status;
-            context.Response.ContentType = "application/problem+json";
+            // WriteAsJsonAsync sets its own content type unless one is passed explicitly.
             await context.Response.WriteAsJsonAsync(new ProblemDetails
             {
                 Status = status,
                 Title = ReasonPhrases.GetReasonPhrase(status),
                 Detail = detail,
                 Instance = context.Request.Path
-            });
+            }, options: null, contentType: "application/problem+json", cancellationToken: context.RequestAborted);
         }
     }
 }

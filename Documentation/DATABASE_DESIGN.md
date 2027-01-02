@@ -1,15 +1,27 @@
 # Database Design (single outlet)
 SQL Server Express `localhost\SQLEXPRESS`, database `CraveDistrictDb`. Schema is managed by EF Core
-migrations; the applied migrations are `20261231092459_InitialCreate` and
-`20270101095707_AddOrderDiscount` (adds `Orders.DiscountCode` and `Orders.DiscountAmount`). Money
-defaults to `decimal(18,2)`, stock quantities use `decimal(18,3)`, times are UTC `datetime2`, and enums
-are stored as `int`.
+migrations; the applied migrations are `20261231092459_InitialCreate`,
+`20270101095707_AddOrderDiscount` (adds `Orders.DiscountCode` and `Orders.DiscountAmount`) and
+`20270102051352_AddRefreshTokens` (adds `RefreshToken`). Money defaults to `decimal(18,2)`, stock
+quantities use `decimal(18,3)`, times are UTC `datetime2`, and enums are stored as `int`.
 
 ## Identity (ASP.NET Core Identity)
 `AspNetUsers`, `AspNetRoles`, `AspNetUserRoles`, `AspNetUserClaims`, `AspNetRoleClaims`,
 `AspNetUserLogins`, `AspNetUserTokens`. These hold staff logins only; passwords are hashed by Identity.
 `ApplicationUser : IdentityUser` and `ApplicationRole : IdentityRole`. Seeded roles: Administrator,
 Manager, Cashier, Kitchen.
+
+| Table | Fields and relations |
+|---|---|
+| `RefreshToken` | Id, UserId FK -> `AspNetUsers` (cascade), TokenHash `nvarchar(64)` unique (SHA-256 lowercase hex of the raw 64-byte random token), FamilyId uniqueidentifier, CreatedAt, ExpiresAt, RevokedAt?, ReplacedByTokenHash `nvarchar(64)`?, SecurityStamp `nvarchar(max)` (stamp at issue time), DeviceInfo `nvarchar(200)`?, RowVersion (`timestamp`) |
+
+`RefreshToken` rules: raw tokens are never stored (only the SHA-256 hash); a login starts a new
+`FamilyId`; every successful refresh revokes the presented row (sets `RevokedAt` and
+`ReplacedByTokenHash`) and inserts a new row in the same family; presenting a revoked token returns
+`401` and revokes every row in that family; logout, change-password, admin reset-password, role
+change and disable/enable revoke all active rows for the user. `SecurityStamp` records the user's
+Identity stamp at issue; the API rejects a refresh cookie whose stamp no longer matches the user.
+Expired/revoked rows are kept for reuse detection/auditing (no automatic purge yet).
 
 ## Catalogue
 | Table | Fields and relations |
@@ -54,6 +66,7 @@ controllers/services. `KitchenTicket`, `ProductImage`, `ModifierGroup`, `Modifie
 - `OrderItem.OrderId`, `OrderStatusHistory.OrderId`, `OrderItemModifier.OrderItemId`.
 - `Payment.OrderId` unique; `StockTransaction.InventoryItemId`; `InventoryItem.Name` unique.
 - `Customer.Phone`, `KitchenTicket.OrderId` unique, `Discount.Code` unique.
+- `RefreshToken.TokenHash` unique; `RefreshToken.FamilyId` and `RefreshToken.UserId` indexed.
 - Standard Identity indexes.
 
 ## Rules and seeded state
@@ -63,6 +76,10 @@ controllers/services. `KitchenTicket`, `ProductImage`, `ModifierGroup`, `Modifie
   `Adjustment` sets the counted quantity rather than adding to it.
 - Current order writes save the order, items, history and payment through EF Core change tracking;
   the unique `IdempotencyKey` index makes concurrent retries return the original order.
+- Sessions: access JWTs are not stored; their `stamp` claim is validated against
+  `AspNetUsers.SecurityStamp` on every request, so credential/role/disable changes take effect
+  immediately. The refresh token table (26 tables now, including `RefreshToken`; 25 before Phase 2)
+  is described above.
 - Discounts are snapshotted on the order (`Orders.DiscountCode`, `Orders.DiscountAmount`), so
   editing or deleting a `Discount` row never changes existing orders or bills. The discount is
   taken off the subtotal before tax; the delivery fee is not discounted

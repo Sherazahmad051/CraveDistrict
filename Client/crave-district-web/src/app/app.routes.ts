@@ -46,6 +46,11 @@ export const routes: Routes = [
   { path: 'print/:kind/:number', title: 'Print', canActivate: [staffGuard],
     loadComponent: () => import('./features/billing/printing/print-slip').then(m => m.PrintSlip) },
 
+  // Signed-in staff self-service screen (opened from the session menu in every layout header).
+  screen('account/password', 'Change Password',
+    () => import('./features/authentication/change-password/change-password').then(m => m.ChangePassword),
+    [staffGuard]),
+
   area('pos', 'pos',
     () => import('./layouts/pos-layout/pos-layout').then(m => m.PosLayout),
     [['Dashboard', '/pos/dashboard'], ['Billing', '/pos/billing'], ['Orders', '/pos/orders']],

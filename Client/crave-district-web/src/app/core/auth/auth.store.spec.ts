@@ -28,18 +28,21 @@ describe('AuthStore', () => {
     expect(store.token()).toBeNull();
     expect(store.roles()).toEqual([]);
     expect(store.subject()).toBeNull();
+    expect(store.expiresAt()).toBeNull();
     expect(store.hasRole('Administrator')).toBe(false);
     expect(store.hasAnyRole(['Administrator', 'Manager'])).toBe(false);
   });
 
   it('reads the identity role claim, subject and future expiry from the token', () => {
-    const jwt = token({ sub: 'user-1', [ROLE_CLAIM]: 'Administrator', exp: futureSeconds() });
+    const exp = futureSeconds();
+    const jwt = token({ sub: 'user-1', [ROLE_CLAIM]: 'Administrator', exp });
 
     store.setToken(jwt);
 
     expect(store.token()).toBe(jwt);
     expect(store.subject()).toBe('user-1');
     expect(store.roles()).toEqual(['Administrator']);
+    expect(store.expiresAt()).toBe(exp * 1000);
     expect(store.isAuthenticated()).toBe(true);
     expect(store.hasRole('Administrator')).toBe(true);
     expect(store.hasRole('Cashier')).toBe(false);
@@ -73,6 +76,7 @@ describe('AuthStore', () => {
     expect(store.isAuthenticated()).toBe(true);
     expect(store.subject()).toBe('user-3');
     expect(store.roles()).toEqual([]);
+    expect(store.expiresAt()).toBeNull();
   });
 
   it('does not throw on a malformed token and exposes no claims', () => {
@@ -101,6 +105,7 @@ describe('AuthStore', () => {
     expect(store.token()).toBeNull();
     expect(store.roles()).toEqual([]);
     expect(store.subject()).toBeNull();
+    expect(store.expiresAt()).toBeNull();
     expect(store.hasAnyRole(['Administrator'])).toBe(false);
   });
 });

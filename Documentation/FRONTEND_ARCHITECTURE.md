@@ -1,10 +1,10 @@
 # Frontend Architecture (`Client/crave-district-web`)
 
-Last updated: 2027-01-01. Angular 22 standalone application, styled with Tailwind CSS v4 and
-connected to the API at `https://localhost:7100` using the base URLs in
-`src/environments/environment*.ts` (the API allows `http://localhost:4200` through its `Frontend`
-CORS policy). The UI/UX brief lives in `UI_UX_BLUEPRINT.md`; backend contracts live in
-`API_CONTRACT.md`.
+Last updated: 2027-01-02 (Phase 2 — session & access security). Angular 22 standalone application,
+styled with Tailwind CSS v4 and connected to the API at `https://localhost:7100` using the base
+URLs in `src/environments/environment*.ts` (the API allows `http://localhost:4200` through its
+`Frontend` CORS policy with credentials, so the HttpOnly refresh cookie works cross-origin). The
+UI/UX brief lives in `UI_UX_BLUEPRINT.md`; backend contracts live in `API_CONTRACT.md`.
 
 ## 1. Stack and commands
 
@@ -16,7 +16,7 @@ CORS policy). The UI/UX brief lives in `UI_UX_BLUEPRINT.md`; backend contracts l
 | HTTP | `HttpClient` with functional interceptors; `httpResource` for GET resources; RxJS only around HTTP calls |
 | Real-time | `@microsoft/signalr` 10, one shared hub connection to `/hubs/orders` |
 | Change detection | `OnPush` everywhere, signals/computed for local state |
-| Tests | Angular `@angular/build:unit-test` + Vitest 5.1.2 + happy-dom 21.0.4 (v8 coverage); 8 co-located `*.spec.ts` files, 62 tests |
+| Tests | Angular `@angular/build:unit-test` + Vitest 5.1.2 + happy-dom 21.0.4 (v8 coverage); 12 co-located `*.spec.ts` files, 99 tests |
 
 ```powershell
 cd Client\crave-district-web
@@ -61,15 +61,19 @@ Client/crave-district-web/
 │       ├── core/
 │       │   ├── auth/
 │       │   │   ├── auth.store.ts        in-memory session + JWT payload decoding (roles/sub/exp)
-│       │   │   └── auth.service.ts      login/logout API wrapper
+│       │   │   ├── auth.service.ts      login/restore/refresh/logout/change-password, single-flight
+│       │   │   │                        refresh, proactive expiry timer, session-expired notice
+│       │   │   └── auth.store.spec.ts, auth.service.spec.ts
 │       │   ├── guards/
 │       │   │   ├── auth.guard.ts        staffGuard, kitchenGuard, adminGuard, authGuard
 │       │   │   ├── role.guard.ts        ROLE_GROUPS + roleGuard(...)
 │       │   │   └── permission.guard.ts  Permission union, role→permission map, permissionGuard
 │       │   ├── interceptors/
-│       │   │   ├── auth.interceptor.ts    Bearer token on /api/* requests only
-│       │   │   ├── error.interceptor.ts   401/403/offline/5xx toasts; 401 clears session
-│       │   │   └── loading.interceptor.ts LoadingService + pending-request counter
+│       │   │   ├── auth.interceptor.ts    Bearer token on /api/* (not auth endpoints);
+│       │   │   │                          refresh-and-retry once on 401 (shared refresh)
+│       │   │   ├── error.interceptor.ts   toasts 403/offline/5xx only; silent for auth endpoints
+│       │   │   ├── loading.interceptor.ts LoadingService + pending-request counter
+│       │   │   └── auth.interceptor.spec.ts
 │       │   ├── realtime/signalr.service.ts shared order-hub connection
 │       │   ├── configuration/app-config.ts API/hub URLs, storage keys, limits, locale
 │       │   └── services/
@@ -94,12 +98,17 @@ Client/crave-district-web/
 │       │   ├── reports/       reports.ts (summary + bar lists)
 │       │   ├── discounts/     discount-api.ts (validate promo code), discount.models.ts
 │       │   ├── admin/         admin-page.ts (base), dashboard, products, categories, orders
-│       │   │                  (placeholder), customers, discounts, inventory, users, reports,
-│       │   │                  settings; roles/ reserved
-│       │   ├── authentication/login/login.ts, register/register.ts (guidance, not routed)
+│       │   │                  (placeholder), customers, discounts, inventory, users (add,
+│       │   │                  enable/disable, inline reset-password), reports, settings;
+│       │   │                  roles/ reserved
+│       │   ├── authentication/ login/login.ts (shared by all areas), change-password/ (standalone
+│       │   │                  staff self-service screen + spec), register/register.ts (guidance,
+│       │   │                  not routed)
 │       │   └── customers/, inventory/, payments/ (reserved feature folders)
 │       └── shared/
 │           ├── ui/loaders/loading-state.ts   small loading text component
+│           ├── ui/session-menu/session-menu.ts  header "Change password" + "Sign out" for signed-in
+│           │                                    staff (renders nothing for guests) + spec
 │           ├── ui/buttons|inputs|modals|tables|pagination|dropdowns|badges/  reserved
 │           ├── pipes/ directives/            reserved
 │           ├── validators/phone.validator.ts 03XXXXXXXXX validator
@@ -119,17 +128,46 @@ containers, `*.api.ts` for HTTP wrappers, `*.models.ts` for shared view types.
 1. `provideBrowserGlobalErrorListeners()`.
 2. `provideHttpClient(withInterceptors([authInterceptor, errorInterceptor, loadingInterceptor]))`.
    Requests pass auth → error → loading; responses and errors return in reverse.
-3. `provideAppInitializer(() => inject(CatalogApi).load())` — categories and the first 100
+3. `provideAppInitializer(() => inject(AuthService).restore())` — before the first route activates,
+   a still-valid in-memory session is kept; otherwise one `POST /auth/refresh` (with credentials)
+   exchanges the HttpOnly `crave_refresh` cookie for an access token. A guest or unreachable API
+   resolves to `null` and stays signed out silently (no toast on the login screen).
+4. `provideAppInitializer(() => inject(CatalogApi).load())` — categories and the first 100
    products are fetched before the first route renders. Failure is caught: fallback categories
    remain, products stay empty, and the console explains the API is unreachable.
-4. `provideAppInitializer(() => inject(ThemeService))` — applies the persisted theme hint.
-5. `provideRouter(routes, withComponentInputBinding(), withRouterConfig({ paramsInheritanceStrategy: 'emptyOnly' }))`.
+5. `provideAppInitializer(() => inject(ThemeService))` — applies the persisted theme hint.
+6. `provideRouter(routes, withComponentInputBinding(), withRouterConfig({ paramsInheritanceStrategy: 'emptyOnly' }))`.
    Component input binding is why `Login` receives `next`, `Track` receives `orderNumber`/`token`,
    `Menu` receives `category`, and every layout receives `links`.
 
 `App` renders a slim mustard loading bar while `LoadingService.active()` is true, the
 `<router-outlet>`, and the fixed toast host from `NotificationService`. Error toasts use
 `role="alert"`; others `role="status"`; toasts auto-dismiss and can be dismissed manually.
+
+### Session lifecycle (`AuthService` + `AuthStore`)
+- `AuthStore` keeps `{ token, roles, subject, expiresAt }` in a signal; `expiresAt` is the JWT
+  `exp` in epoch ms (`null` when absent). Nothing is written to `localStorage`/`sessionStorage` or
+  `document.cookie` (the refresh cookie is HttpOnly).
+- `AuthService.restore()` reuses a valid in-memory session or calls `refresh()`.
+  `refresh()` is single-flight: concurrent callers share one `POST /api/v1/auth/refresh`
+  (`shareReplay`, cleared in `finalize`) and receive the rotated access token. Failures pass
+  through; the interceptor decides whether a 401 ends the session.
+- After every applied token `scheduleRefresh()` arms a timer: a normal token refreshes
+  `REFRESH_LEAD_MS = 60 s` before expiry; short-lived tokens refresh halfway through the remaining
+  lifetime (`lead = min(60 s, max(0, floor(remaining / 2)))`, minimum delay 1 s) so
+  `Auth__AccessTokenMinutes` overrides do not spin. A 401/403 from the timer refresh ends the
+  session; a network/5xx failure keeps it and retries after `TRANSIENT_RETRY_MS = 30 s`. Logout,
+  change-password, session expiry and `OnDestroy` clear the timer.
+- `login(email, password)` posts with `withCredentials: true`, stores the access token and arms the
+  timer. `changePassword(current, newPassword)` posts with the bearer token (attached by the
+  interceptor) and clears the local session on success (the API revoked every session).
+- `logout()` clears the store/timer immediately, calls `POST /api/v1/auth/logout` (errors swallowed
+  — no toast) and navigates to `loginUrlFor(router.url)` (`/admin/*` → `/admin/login`,
+  `/kitchen/*` → `/kitchen/login`, otherwise `/pos/login`).
+- `handleSessionExpired()` is idempotent: only the first call for a signed-in session clears,
+  shows `Your session has expired. Sign in again.` (error toast) and navigates to the area login.
+- `isAuthEndpoint(url)` is true for `/auth/login`, `/auth/refresh` and `/auth/logout` (no bearer
+  token, no generic toast). `POST /auth/change-password` is a normal authenticated API call.
 
 ## 4. Routing and layouts
 
@@ -141,17 +179,23 @@ containers, `*.api.ts` for HTTP wrappers, `*.models.ts` for shared view types.
 | POS | `PosLayout` | `pos` | `/pos` redirects to `/pos/billing`; `/pos/login` is unguarded |
 | Kitchen | `KitchenLayout` | `kitchen` | `/kitchen` redirects to `/kitchen/orders`; login sets `next` |
 | Admin | `AdminLayout` | `admin` | `/admin` redirects to `/admin/products`; login sets `next`; admin uses sidebar layout |
+| Account | none (standalone screen) | `account/password` | `staffGuard` only; opened from the session menu of any layout, shows its own heading and “Back to home” link |
 | Print | none | `print/:kind/:number` | `staffGuard` only; no chrome so browser print output is clean |
 
 Each route has a `title` suffixed with `| Crave District`. Area routes carry
-`data: { area, links }`; layouts read `links` through a signal `input<NavLink[]>([])`.
+`data: { area, links }`; layouts read `links` through a signal `input<NavLink[]>([])`. All four
+layouts (`PublicLayout`, `PosLayout`, `KitchenLayout`, `AdminLayout`) include `<app-session-menu>`
+in the header (admin: top bar/sidebar header). It renders **Change password** (link to
+`/account/password`) and **Sign out** (calls `AuthService.logout()`) only while
+`AuthService.isAuthenticated()` is true, so storefront guests and login screens show nothing.
 
 ### Guards and access
 
 `AuthStore` decodes the JWT payload and accepts role claims as short (`role`/`roles`) or long
-Identity URI (`http://schemas.microsoft.com/ws/2008/06/identity/claims/role`, which is the format
-the current API emits). `isAuthenticated()` also checks `exp` when present. Tokens live only in
-memory.
+Identity URI (`http://schemas.microsoft.com/ws/2008/06/identity/claims/role`, the format the API
+emits via `ClaimTypes.Role`). It reads `sub` as the subject and `exp` as `expiresAt`.
+`isAuthenticated()` checks `expiresAt` when present. Tokens live only in memory; the refresh
+cookie is HttpOnly and only sent to `/api/v1/auth`.
 
 | Route group | Guards | Behaviour |
 |---|---|---|
@@ -159,6 +203,7 @@ memory.
 | Kitchen orders | `kitchenGuard`, `roleGuard(ROLE_GROUPS.kitchen, '/kitchen/login')` | Requires token and one of Administrator, Manager, Kitchen |
 | Admin screens | `adminGuard`, `roleGuard(ROLE_GROUPS.admin, '/admin/login')`, `permissionGuard(permission, '/admin/products')` | Requires token, Administrator/Manager, and screen permission: `catalog.manage` (products/categories), `users.manage` (users, Administrator only), `inventory.manage`, `reports.view` (dashboard/reports), `admin.access` (orders, customers, discounts), `settings.manage` (settings, Administrator only) |
 | Print | `staffGuard` | Any signed-in staff; API enforces receipt vs KOT roles |
+| Account `/account/password` | `staffGuard` | Any signed-in staff; standalone screen without a layout header |
 | Public | none | Catalogue read, cart, checkout, tracking |
 
 `permission.guard.ts` owns the client capability map:
@@ -171,14 +216,28 @@ memory.
 | Kitchen | `kitchen.access` |
 
 Guards are conveniences, not security. The API repeats role checks on every staff endpoint.
-`error.interceptor.ts` clears `AuthStore` on a non-login `401`, so the next guarded navigation
-returns to the area login; it also toasts permission (`403`), offline (`0`) and `5xx` errors.
+
+Interceptors (Phase 2):
+- `auth.interceptor.ts` skips non-API URLs and the auth endpoints (`/auth/login`, `/auth/refresh`,
+  `/auth/logout`), and skips guest requests (no token). Otherwise it attaches
+  `Authorization: Bearer <accessToken>`; on a `401` it calls `AuthService.refresh()` (single-flight,
+  shared by concurrent 401s), retries the request once with the fresh token, and:
+  - refresh rejected with `401` → `handleSessionExpired()` (clear, toast, area login) and the
+    original error is rethrown to the caller;
+  - refresh failed transiently (network/5xx) → session is kept and the original `401` propagates;
+  - retried request still `401` → `handleSessionExpired()`.
+  Requests with no token (guests) are never refreshed or toasted for `401`.
+- `error.interceptor.ts` toasts only `403`, offline (`0`) and `5xx` on normal authenticated/public
+  API requests; `400`/`409` stay inline with the form, and auth-endpoint failures stay inline or
+  silent (login shows `Sign in failed. Check your details and that the API is running.`; change
+  password shows the server `detail`).
+- `loading.interceptor.ts` keeps the global mustard bar for any request in flight.
 
 ## 5. State and data flow
 
 | Store / service | Scope | Holds | Persistence |
 |---|---|---|---|
-| `AuthStore` / `AuthService` | root | session token, roles, subject, expiry; login/logout | memory only |
+| `AuthStore` / `AuthService` | root | session token, roles, subject, `expiresAt`; restore/login/refresh/logout/change-password; single-flight refresh + proactive timer | memory only (refresh token in the API's HttpOnly cookie) |
 | `CatalogApi` | root | `categories`, `products` loaded by initializer; `bySlug`, `byId` | memory (reload fetches again) |
 | `CartStore` | root | cart lines, computed `items` (prices looked up from `CatalogApi`), `subtotal`, `count` | `localStorage` key `crave-cart`, validated on load, max 50 per line |
 | `OrderStore` | **Checkout component** (`providers: [OrderStore]`) | placement `sending`/`message`, payload hash and idempotency key, retry logic | per checkout visit; resets on success; cart cleared on success |
@@ -212,7 +271,7 @@ Server reads use Angular's `httpResource` where the screen just needs GET state 
 | Client consumer | Endpoints |
 |---|---|
 | `CatalogApi` | `GET /api/v1/categories`, `GET /api/v1/products?pageSize=100` |
-| `AuthService` | `POST /api/v1/auth/login` |
+| `AuthService` | `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/change-password` (auth calls send `withCredentials: true` so the HttpOnly refresh cookie is stored/sent/cleared) |
 | `OrderStore` / `OrderApi` | `POST /api/v1/orders` (Idempotency-Key), `POST /api/v1/pos/orders` (Idempotency-Key), `POST /api/v1/orders/{number}/status/{next}`, `POST /api/v1/pos/orders/{number}/payment` |
 | Checkout / POS promo | `DiscountApi.validate` → `POST /api/v1/discounts/validate` |
 | Tracking | `GET /api/v1/tracking/{number}?token=...` |
@@ -220,7 +279,7 @@ Server reads use Angular's `httpResource` where the screen just needs GET state 
 | Kitchen | `GET /api/v1/kitchen/orders`, status calls above, SignalR `/hubs/orders` (`OrdersChanged`) |
 | Print | `GET /api/v1/print/receipt/{number}`, `GET /api/v1/print/kot/{number}` |
 | Reports | `GET /api/v1/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD` |
-| Admin | `GET/POST/PUT /api/v1/admin/products`, `POST /api/v1/admin/categories`, `GET/POST /api/v1/admin/users`, `POST /api/v1/admin/users/{id}/active/{active}`, `GET/POST /api/v1/admin/inventory`, `POST /api/v1/admin/inventory/{id}/stock`, `GET /api/v1/categories`, `GET/POST/PUT/DELETE /api/v1/admin/customers`, `GET/POST/PUT/DELETE /api/v1/admin/discounts`, `GET /api/v1/settings`, `PUT /api/v1/admin/settings` |
+| Admin | `GET/POST/PUT /api/v1/admin/products`, `POST /api/v1/admin/categories`, `GET/POST /api/v1/admin/users`, `POST /api/v1/admin/users/{id}/active/{active}`, `POST /api/v1/admin/users/{id}/reset-password`, `GET/POST /api/v1/admin/inventory`, `POST /api/v1/admin/inventory/{id}/stock`, `GET /api/v1/categories`, `GET/POST/PUT/DELETE /api/v1/admin/customers`, `GET/POST/PUT/DELETE /api/v1/admin/discounts`, `GET /api/v1/settings`, `PUT /api/v1/admin/settings` (`POST /api/v1/admin/users/{id}/role` exists in the API but has no UI until Phase 6) |
 
 All URLs go through `apiUrl()`/`hubUrl()` in `core/configuration/app-config.ts`; base URLs come
 from `environments/environment*.ts`. Do not hard-code hosts in feature code.
@@ -280,7 +339,11 @@ done)` which sets “Saved.” and runs the reload callback on success, or surfa
 / the permission message on failure. `ADMIN_FORM_STYLES` keeps the compact form look. Actual screens:
 - `AdminProducts` (products list/form + `CategoryCreateForm` quick-add),
 - `AdminCategories` (category list + create form),
-- `AdminUsers` (add user, enable/disable),
+- `AdminUsers` (add user, enable/disable, per-row **Reset password** inline form — opens under the
+  row with an input labelled `Temporary password for <email>` (10+ chars, Identity policy), **Set
+  password** / **Cancel**; empty submit shows `Enter a temporary password.` and keeps the form
+  open; success shows `Saved.`, closes the form and reloads the list. Resetting a user revokes
+  their sessions immediately and logs the caller out too if they reset themselves),
 - `AdminInventory` (add item, stock movement, history),
 - `AdminCustomers` (customer list, add form, delete via `/api/v1/admin/customers`),
 - `AdminDiscounts` at `/admin/discounts` (`admin.access`; nav link after Customers): lists promo
@@ -298,8 +361,29 @@ done)` which sets “Saved.” and runs the reload callback on success, or surfa
 ### Authentication
 All three area login routes lazy-load the same `Login` component. Route `data.next` binds to its
 `next` input and decides the post-login destination; without it, POS goes to `/pos/billing`.
+Failed logins stay inline (`Sign in failed. Check your details and that the API is running.`), with
+no toast; success stores the access token in memory and the API sets the HttpOnly refresh cookie.
+A page reload triggers `AuthService.restore()` (one `/auth/refresh`) and keeps the staff member
+signed in; an expired/invalid refresh cookie leaves them on the area login silently.
 `Register` exists only as an explanatory component and is not routed because public
 self-registration is not enabled; administrators create staff accounts in Admin → Users.
+
+`ChangePassword` (`/account/password`, standalone, `staffGuard`) is reached from the **Change
+password** link in the session menu of every layout. It has three password inputs (current, new,
+confirm, with `autocomplete="current-password"` / `"new-password"`), inline `role="alert"` errors
+(`New password and confirmation do not match.`, `Enter your current password and a new password.`,
+or the API `detail` such as `Current password is incorrect.`, falling back to `Password could not
+be changed. Check your details and try again.`), a button disabled while saving (`Saving...`), and
+on success clears the session, shows the toast `Password changed. Sign in again with your new
+password.` and navigates to `/pos/login` for POS-capable roles or `/kitchen/login` for
+kitchen-only staff. The screen explains that changing the password signs the account out on every
+device.
+
+`SessionMenu` (`shared/ui/session-menu`) is the shared header control; see section 4. Signing out
+clears the in-memory session, revokes the refresh family server-side and redirects to the login of
+the current area; subsequent guarded navigation lands on the login screen and a reload stays
+signed out. The admin role-change endpoint has no UI yet (Phase 6); role changes are API-only for
+now.
 
 ## 7. Styling and assets
 - `src/styles.css` imports Tailwind, declares `@theme` tokens:
@@ -323,9 +407,11 @@ self-registration is not enabled; administrators create staff accounts in Admin 
 - All authenticated API traffic must target `/api/...` (or the configured base) so the auth
   interceptor attaches the token. SignalR is the only place the token is passed as a query
   parameter, and only via `SignalRService`.
-- Do not persist tokens in `localStorage`/`sessionStorage`. Refresh tokens will be HttpOnly
-  cookies when the API adds them; then `AuthStore.clear()`/`AuthService.logout()` become the
-  session boundary.
+- Do not persist tokens in `localStorage`/`sessionStorage`. Access tokens live only in `AuthStore`
+  memory; the refresh token is the API's HttpOnly `crave_refresh` cookie (`Path=/api/v1/auth`).
+  Auth calls (`login`, `refresh`, `logout`, `change-password`) must send `withCredentials: true`.
+  Session boundaries are `AuthService.restore()`, `refresh()`, `logout()`, `changePassword()` and
+  `handleSessionExpired()`; components should not clear `AuthStore` directly.
 - Never store prices in cart/POS state; recalculate from catalogue data on the client for display
   and let the API calculate authoritative totals.
 - Add a co-located `*.spec.ts` for new stores, guards, pure helpers and components with logic;
@@ -346,10 +432,12 @@ cd Client\crave-district-web
 npm run test:ci
 npm run build
 ```
-Automated coverage today: 62 tests in 8 spec files — `AuthStore`, guards/permissions, `CartStore`,
-`PosStore`, `OrderStore`, `ReceiptSlip`, phone validator and kitchen status helpers (see
-`TESTING.md` for the per-file table and coverage baseline). New client logic should ship with a
-co-located `*.spec.ts`.
+Automated coverage today: 99 tests in 12 spec files — `AuthStore` (8), `AuthService` (20),
+auth/error interceptors (9), `ChangePassword` (6), `SessionMenu` (2), guards/permissions (12),
+`CartStore` (12), `PosStore` (11), `OrderStore` (6), `ReceiptSlip` (7), phone validator (3) and
+kitchen status helpers (3). v8 coverage after Phase 2: statements 48.52%, branches 65.35%,
+functions 36.02%, lines 43.65% (Phase 1 baseline: 35.67% / 48.62% / 25.49% / 29.2%). See
+`TESTING.md` for the per-file table. New client logic should ship with a co-located `*.spec.ts`.
 
 Manual/live checks (API running with seeded database):
 1. `/`, `/menu`, `/menu/burgers`, `/product/<slug>`, `/cart`, `/checkout`, `/track/<number>?token=...`,
@@ -371,15 +459,27 @@ Manual/live checks (API running with seeded database):
    shows the API message; changing the cart drops the applied code. Admin → Discounts (signed in
    as Administrator/Manager) lists/adds/edits/deletes a code and its dates round-trip in local
    time; POS Billing shows the promo input and the payment panel/history show the discount.
+10. Session (Phase 2 browser QA): sign in at `/pos/login`, reload → still signed in (one
+    `/auth/refresh`); wait past access-token expiry and navigate → still signed in (proactive
+    refresh); open the session menu → Change password → mismatched confirmation shows inline
+    error; change password → toast + `/pos/login`, old password fails inline, new password signs
+    in; Sign out → `/pos/login`, guarded navigation redirects and reload stays signed out; no
+    tokens in localStorage/sessionStorage/document.cookie. Kitchen-only staff go to `/kitchen/login`
+    after changing password. Admin → Users: Reset password row form (empty → `Enter a temporary
+    password.`, valid → `Saved.`, old session/access/refresh immediately `401`, temporary password
+    signs in). A session revoked elsewhere (admin reset/disable/role change) shows
+    `Your session has expired. Sign in again.` and redirects to the area login on the next API call.
 
 ## 10. Known client gaps
-Admin Orders remains a placeholder; unit coverage is still a baseline (statements 35.67%) and
+Admin Orders remains a placeholder; unit coverage is still a baseline (statements 48.52%) and
 there is no browser E2E/axe/visual suite yet; promo codes apply at checkout/POS only (no
 cart-level discount code, deals or stacked discounts yet); no shared UI primitive library beyond
-`LoadingState` and inline patterns; theme service is not exposed in the UI and dark tokens are
-not designed; images/fonts folders are empty; no offline/PWA support; no i18n; no route
-transition animations; no refresh-token/session-restore/logout flow (a page refresh signs staff
-out because `AuthStore` is in-memory — Phase 2 adds refresh tokens, an interceptor retry and
-sign-out controls); no accessible fallback for native `confirm()` yet. Admin Discounts, the POS
-promo/payment/receipt flow and role redirects were browser-verified while signed in during Phase 1
-QA (see `TESTING.md`). See `UI_UX_BLUEPRINT.md` section 13 and `PROJECT_ROADMAP.md`.
+`LoadingState`, `SessionMenu` and inline patterns; theme service is not exposed in the UI and dark
+tokens are not designed; images/fonts folders are empty; no offline/PWA support; no i18n; no route
+transition animations; no accessible fallback for native `confirm()` yet; no admin UI for role
+changes or user self-service forgot-password (SMTP) yet; `SessionMenu` is inside the header/sidebar
+rather than a dropdown; login screen still lacks show/hide password and caps-lock hints. Phase 2
+shipped refresh-cookie session restore, proactive + 401 refresh-and-retry, sign-out controls,
+change-password and admin reset-password (browser-verified in Phase 2 QA). Admin Discounts, the
+POS promo/payment/receipt flow and role redirects were browser-verified while signed in during
+Phase 1 QA (see `TESTING.md`). See `UI_UX_BLUEPRINT.md` section 13 and `PROJECT_ROADMAP.md`.

@@ -105,7 +105,7 @@ ember plus text or a label (never colour alone).
 | `/admin` → `/admin/products` | Admin | Default admin entry | Admin area | Current |
 | `/admin/products` | Admin | Product list, add/edit product, category quick-add | Administrator, Manager (`catalog.manage`) | Current |
 | `/admin/categories` | Admin | Category list and add category | Administrator, Manager (`catalog.manage`) | Current |
-| `/admin/users` | Admin | Add staff user, enable/disable user | Administrator (`users.manage`) | Current |
+| `/admin/users` | Admin | Add staff user, enable/disable user, reset a user's password (inline row form) | Administrator (`users.manage`) | Current |
 | `/admin/inventory` | Admin | Stock items, stock in/out/adjustment, history | Administrator, Manager (`inventory.manage`) | Current |
 | `/admin/dashboard`, `/admin/reports` | Admin | Reports summary with date range and bar lists | Administrator, Manager (`reports.view`) | Current (reports) |
 | `/admin/orders` | Admin | Dedicated order management screen | Administrator, Manager | Placeholder |
@@ -113,25 +113,31 @@ ember plus text or a label (never colour alone).
 | `/admin/discounts` | Admin | Promo code list, add/edit/delete, validity window, usage limit/usage | Administrator, Manager (`admin.access`) | Current (baseline) |
 | `/admin/settings` | Admin | Restaurant profile, tax rate, delivery fee, receipt width | Administrator (`settings.manage`) | Current (baseline) |
 | `/print/:kind/:number` | None (print) | Receipt (`receipt`) or KOT (`kot`); back, 58/80mm, print | Any signed-in staff (API enforces kind roles) | Current |
+| `/account/password` | None (standalone) | Change own password (current, new, confirm); signs out every device on success | Any signed-in staff | Current (Phase 2) |
 | `**` | Public | Friendly 404 with home link | Public | Current |
 | `/register` | — | Explains staff accounts are created by an Administrator | Not routed | Current guidance component |
 
 Routes not present in the earlier app and added with the target structure: `/about`,
-`/pos/dashboard`, `/register` is not a route. All previous URLs and titles are preserved.
+`/pos/dashboard` and (Phase 2) `/account/password`; `/register` is not a route. All previous URLs
+and titles are preserved.
 
 ## 6. Layouts
 
 | Layout | Shell | Navigation | Footer |
 |---|---|---|---|
-| Public (`public-layout`) | Cream page, charcoal header/footer, sticky-feeling centered content | Brand wordmark → `/`; Home, Menu, Cart; active link ember/white | Tagline + About link |
-| POS (`pos-layout`) | Charcoal horizontal header with “POS” badge | Brand → `/`; Dashboard, Billing, Orders | None |
-| Kitchen (`kitchen-layout`) | Charcoal horizontal header with “Kitchen” badge | Brand → `/`; Orders | None |
-| Admin (`admin-layout`) | On tablet/desktop a 14rem charcoal sidebar on the left; stacks on mobile | Dashboard, Products, Categories, Orders, Customers, Discounts, Inventory, Reports, Users, Settings | None |
+| Public (`public-layout`) | Cream page, charcoal header/footer, sticky-feeling centered content; session menu at the right end of the header | Brand wordmark → `/`; Home, Menu, Cart; active link ember/white | Tagline + About link |
+| POS (`pos-layout`) | Charcoal horizontal header with “POS” badge and session menu | Brand → `/`; Dashboard, Billing, Orders | None |
+| Kitchen (`kitchen-layout`) | Charcoal horizontal header with “Kitchen” badge and session menu | Brand → `/`; Orders | None |
+| Admin (`admin-layout`) | On tablet/desktop a 14rem charcoal sidebar on the left; stacks on mobile; session menu in the top bar/sidebar | Dashboard, Products, Categories, Orders, Customers, Discounts, Inventory, Reports, Users, Settings | None |
+| Account | No layout chrome: standalone page with heading, form and “Back to home” | — | None |
 | Print | No layout; white page, mono slip, controls hidden when printing | Back, 58mm, 80mm, Print | None |
 
 Areas are lazy-loaded. Navigation links come from route `data.links`; each layout receives them
 through component input binding. Public content is mobile-first; POS, kitchen and admin are
-tablet-first and reflow down to phone widths.
+tablet-first and reflow down to phone widths. **Session menu** (`<app-session-menu>`) shows
+**Change password** (link to `/account/password`) and **Sign out** for signed-in staff on every
+layout; it renders nothing for guests or on the login screens. Sign out calls the API to revoke the
+refresh token, clears the in-memory session and lands on the login of the current area.
 
 ## 7. Screen specifications
 
@@ -199,7 +205,7 @@ and a `role="status"` message line. Save success shows “Saved.”; failures sh
 |---|---|---|---|
 | Products | Category quick-add form; product form (name, SKU, description, category, regular price, large price, Active, Featured); list with Edit. Submit adds or updates | Administrator/Manager. Product list errors say “Could not load. Sign in as a manager.” | Real product images, variant/add-on/modifier management, archive/delete, search/paging, unsaved-change guard, confirmations |
 | Categories | Add category form; list of categories with slug | Administrator/Manager. New category reloads list | Reorder, rename, hide, delete rules once API exists |
-| Users | Add user (email, password 10+, role: Cashier/Kitchen/Manager/Administrator); list with Disable/Enable | Administrator only. Error “Only an administrator can see users.”; cannot disable self | Edit display name, reset password, invite flow, audit log, last-login |
+| Users | Add user (email, password 10+, role: Cashier/Kitchen/Manager/Administrator); list with Disable/Enable and **Reset password** (inline row form: password input labelled `Temporary password for <email>`, Set password / Cancel; empty → `Enter a temporary password.`, success → `Saved.` and list reload) | Administrator only. Error “Only an administrator can see users.”; cannot disable self or reset own role. Disabling or resetting a password revokes the user's sessions immediately (their next request gets `401` and the login screen). The reset form's `aria-label` identifies the row; no toast is used (status line only) | Edit display name, role change UI (API exists), invite flow, audit log, last-login, confirmation before reset/disable |
 | Inventory | Add stock item (name, unit, low-stock level); cards with quantity/unit + LOW STOCK flag; movement form (In/Out/Adjustment, quantity, reason); latest 5 history rows | Administrator/Manager. Missing quantity → “Enter a quantity.” | Purchase orders/suppliers, waste reasons, low-stock alerts, filter/search, unit conversions |
 | Dashboard / Reports | From/To date inputs, Show; three summary cards (Sales, Paid orders, Average order); four bar lists (Daily sales, Best sellers, Categories, Payment methods) | Administrator/Manager. Date default today in Pakistan time; error mentions dates and manager sign-in | Dedicated dashboard with KPI trend, export CSV/PDF, comparison ranges, charts library optional, empty-range guidance |
 | Orders | Placeholder page titled Orders | Route-guarded placeholder; order actions are available in POS → Orders | Build a dedicated admin order list/detail/status screen |
@@ -207,18 +213,40 @@ and a `role="status"` message line. Save success shows “Saved.”; failures sh
 | Discounts | Promo code form (code, type Percentage/Fixed amount, value, minimum order, usage limit, optional valid from/to in local time) with Add code / Update code / Cancel; list showing code, amount or %, minimum order, usage `used / limit`, validity dates, Edit and Delete; validation hints | Administrator/Manager via `/api/v1/admin/discounts`; codes are trimmed/uppercased; duplicate code and bad percentage show the API detail; Delete asks for confirmation; empty list says “No promo codes yet.” | Usage/search filters, enable/disable, bulk expiry, deal bundles; signed-in browser QA of the screen is still pending |
 | Settings | Restaurant name, address, phone, tax rate (fraction), delivery fee, receipt width (mm) form; Save settings reloads the saved row | Administrator only (`settings.manage`) via `GET /api/v1/settings` + `PUT /api/v1/admin/settings`; errors show API detail | Tax as percentage input helper, logo/branding upload, open/close hours, printer selection |
 
-### 7.6 Authentication
+### 7.6 Authentication & session
 - One login component is reused at `/pos/login`, `/kitchen/login`, `/admin/login`. It shows
-  “Staff Login”, email, password, Sign in, and an error alert. Success stores the access token in
-  memory and navigates to the area `next` path (POS defaults `/pos/billing`).
-- Session is memory-only on purpose: a page reload asks staff to sign in again until refresh
-  tokens/HttpOnly cookies are implemented. After 30 minutes the token expires; API `401` clears
-  the session, shows “Your session has expired. Sign in again.” and future guarded navigation
-  returns to the right login.
+  “Staff Login”, email, password, Sign in, and an error alert. Failed sign-in shows the inline
+  message `Sign in failed. Check your details and that the API is running.` with no toast. Success
+  stores the access token in memory, sets the HttpOnly `crave_refresh` cookie (rotating, 7 days by
+  default) and navigates to the area `next` path (POS defaults `/pos/billing`).
+- **Session survives reload**: tokens are never written to `localStorage`/`sessionStorage`; on boot
+  the app calls `POST /api/v1/auth/refresh` with the cookie and restores the staff session. While
+  signed in, the access token is refreshed proactively shortly before it expires (or halfway
+  through short tokens), and a `401` on any staff API call triggers one shared refresh and a retry
+  of the original request, so expiry is invisible to the user.
+- **Sign out**: every layout header shows a session menu while signed in — **Change password**
+  (link to `/account/password`) and **Sign out**. Sign out clears the in-memory session
+  immediately, calls `POST /api/v1/auth/logout` (revoking the refresh family and clearing the
+  cookie), and redirects to the area login (`/pos/login`, `/kitchen/login` or `/admin/login`).
+  Guarded navigation after sign-out returns to the right login; reloading stays signed out.
+- **Expired/revoked session**: if refresh is rejected (expired cookie, logout elsewhere, admin
+  disabled the user, password reset, role change or password change), the next API call or timer
+  clears the session, shows the error toast `Your session has expired. Sign in again.` and
+  navigates to the area login; it is shown once even if several requests failed together.
+- **Change password** (`/account/password`, standalone screen, any signed-in staff): heading
+  “Change Password”, note “Changing your password signs this account out on every device.”,
+  Current password / New password / Confirm new password (with password-manager autocomplete
+  hints), button `Change password` (disabled while saving, label `Saving...`), inline alert for
+  validation (`Enter your current password and a new password.`, `New password and confirmation do
+  not match.`) or the API detail (`Current password is incorrect.`, Identity password-policy
+  text), and a “Back to home” link. On success the session is cleared, the success toast
+  `Password changed. Sign in again with your new password.` appears and the user goes to
+  `/pos/login` (POS-capable roles) or `/kitchen/login` (kitchen-only staff).
 - `/register` is not routed: staff accounts are created by an Administrator under Admin → Users.
   The component explains this and can become a real registration screen if the API adds one.
 - Planned: show/hide password, caps-lock hint, remember email, loading state on Sign in, return
-  to the attempted URL, forgot-password flow (needs API), logout button in staff headers.
+  to the attempted URL, forgot-password flow (needs SMTP/API), role-change UI (Phase 6),
+  confirmation before signing out on shared POS terminals.
 
 ## 8. Core user flows
 
@@ -266,8 +294,9 @@ and a `role="status"` message line. Save success shows “Saved.”; failures sh
 - Inventory: create item at quantity 0, then Stock in/Out/Adjustment with reason; history shows the
   newest movements; `LOW STOCK` appears when quantity ≤ reorder level.
 - Users (Administrator): add a user with a valid role and 10+ character password; Disable/Enable
-  toggles lockout (existing tokens remain valid until they expire). The Administrator cannot
-  disable their own account.
+  toggles the account. Disabling or resetting a password revokes the user's sessions immediately
+  (old access and refresh tokens return `401`; re-enabling still requires a fresh sign-in). The
+  Administrator cannot disable their own account, and role changes are API-only until Phase 6.
 
 ## 9. Components, state and feedback patterns
 
@@ -275,7 +304,8 @@ and a `role="status"` message line. Save success shows “Saved.”; failures sh
 | Area | Current | Planned |
 |---|---|---|
 | Loaders | `shared/ui/loaders/loading-state.ts` (text “Loading…”) | Skeleton cards for menu/product, table row skeletons, POS product skeleton |
-| Notifications | Toast queue in `NotificationService` rendered by app shell (`role="alert"` for errors, auto-dismiss, Dismiss button) | Success toasts for admin saves/POS actions instead of inline-only messages, optional undo |
+| Notifications | Toast queue in `NotificationService` rendered by app shell (`role="alert"` for errors, auto-dismiss, Dismiss button); used for session expiry (`Your session has expired. Sign in again.`), change-password success, 403/offline/5xx | Success toasts for admin saves/POS actions instead of inline-only messages, optional undo |
+| Session menu | `shared/ui/session-menu/session-menu.ts` in all four layouts: Change password link + Sign out button for signed-in staff; nothing for guests | Dropdown with user email/role, sign-out confirmation on shared terminals |
 | Badges | Kitchen `app-preparation-status` (New = mustard/charcoal, Preparing = ember/white, Ready = charcoal/cream) | Shared `shared/ui/badges` status + payment badges for POS/admin lists |
 | Buttons, inputs, modals, tables, pagination, dropdowns | `shared/ui/*` folders reserved; current screens use Tailwind-styled native elements and compact admin styles | Build shared primitives as a second admin/POS screen needs the same control; standardize focus, disabled, error and loading |
 | Pipes, directives, validators, utilities | `phoneValidator`, brand, navigation types, placeholder page, loading state | Currency pipe, date/time pipe, click-outside/autofocus directives, permission directive (`*appCan`) once more screens exist |
@@ -285,8 +315,9 @@ and a `role="status"` message line. Save success shows “Saved.”; failures sh
   shows any in-flight HTTP request; it pulses and stops animating under reduced motion.
 - **Empty:** always says what is missing and offers the next action (e.g., empty cart → menu link).
 - **Error:** inline near the cause when a form/screen can explain it; global toast for session
-  expiry, 403, offline and 5xx. Validation `400/409` from the API stays inline where the form shows
-  it; no duplicate toast is raised by the error interceptor.
+  expiry (`Your session has expired. Sign in again.`), 403, offline and 5xx. Validation `400/409`
+  from the API stays inline where the form shows it; no duplicate toast is raised by the error
+  interceptor, and login/refresh/logout failures are never toasted (they stay inline/silent).
 - **Success:** “Saved.” for admin mutations; cleared ticket + status with change for POS payment;
   navigation to tracking for guest checkout.
 - **No double submission:** checkout and POS buttons disable while sending; order endpoints rely
@@ -347,6 +378,9 @@ machinery; measure after real images are added).
 | Print slips | `GET /api/v1/print/{receipt|kot}/{number}` | Receipt requires paid order (`409` otherwise) |
 | Reports | `GET /api/v1/reports/summary?from=&to=` | Max 93-day inclusive range, Pakistan time |
 | Admin products/categories/users/inventory | `/api/v1/admin/*`, `/api/v1/categories` | Errors mapped to inline message or API detail |
+| Sign in / restore session / sign out | `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` | Refresh token lives only in the HttpOnly `crave_refresh` cookie; access token only in memory |
+| Change own password | `POST /api/v1/auth/change-password` | Revokes every session and clears the cookie on success; server detail shown inline on failure |
+| Admin reset user password | `POST /api/v1/admin/users/{id}/reset-password` | Inline row form on Admin → Users; revokes that user's sessions immediately |
 
 Role → permission map used by `permissionGuard` (client-side navigation aid):
 
@@ -372,7 +406,7 @@ enforces the same roles (see `API_CONTRACT.md`).
 3. Tracking timeline + live updates; item summary on tracking.
 4. POS pagination/filter/search, quantity editing, split payments, refunds/voids, customer on ticket.
 5. Kitchen sound/alerting, counts, sorting, bump/recall, dark kitchen display.
-6. Admin Orders and Roles screens; staff password reset/logout controls; signed-in browser QA of Admin Discounts.
+6. Admin Orders and Roles screens; role-change UI for staff (API exists); forgot-password flow (needs SMTP); signed-in browser QA of Admin Discounts. Done in Phase 2: session menu (change password + sign out), change-password screen, admin reset-password row form, session-restore/expiry UX (browser-verified, see `TESTING.md` "Phase 2 browser QA").
 7. Shared `shared/ui` primitive library and a documented component gallery/visual tests.
 8. Dark theme tokens and toggle (service hooks exist; palette overrides are not designed yet).
 9. Automated Angular unit/component/e2e tests and accessibility automation.

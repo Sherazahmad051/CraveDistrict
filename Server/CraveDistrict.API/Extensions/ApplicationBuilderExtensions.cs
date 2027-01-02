@@ -8,8 +8,10 @@ public static class ApplicationBuilderExtensions
 {
     public static WebApplication UseApiPipeline(this WebApplication app)
     {
-        app.UseMiddleware<GlobalExceptionMiddleware>();
+        // UseExceptionHandler must sit outside GlobalExceptionMiddleware: whichever catches first wins,
+        // and the built-in handler would turn ArgumentException validation errors into a generic 500.
         app.UseExceptionHandler();
+        app.UseMiddleware<GlobalExceptionMiddleware>();
         app.UseHttpsRedirection();
         app.UseCors("Frontend");
         if (app.Environment.IsDevelopment())

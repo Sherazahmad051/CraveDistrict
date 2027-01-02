@@ -6,6 +6,7 @@ using CraveDistrict.Domain.Entities.Kitchen;
 using CraveDistrict.Domain.Entities.Ordering;
 using CraveDistrict.Domain.Entities.Payments;
 using CraveDistrict.Domain.Entities.Settings;
+using CraveDistrict.Infrastructure.Identity;
 using CraveDistrict.Infrastructure.Persistence.Context;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -42,7 +43,8 @@ public class ModelTests
             [typeof(InventoryItem)] = "InventoryItem",
             [typeof(StockTransaction)] = "StockTransaction",
             [typeof(Discount)] = "Discount",
-            [typeof(RestaurantSetting)] = "RestaurantSetting"
+            [typeof(RestaurantSetting)] = "RestaurantSetting",
+            [typeof(RefreshToken)] = "RefreshToken"
         };
 
         foreach (var (type, table) in expected)

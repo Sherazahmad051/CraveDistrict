@@ -57,6 +57,9 @@ public class AuthAccessTests
     [InlineData("GET", "/api/v1/admin/users")]
     [InlineData("POST", "/api/v1/admin/users")]
     [InlineData("POST", "/api/v1/admin/users/some-user/active/false")]
+    [InlineData("POST", "/api/v1/admin/users/some-user/reset-password")]
+    [InlineData("POST", "/api/v1/admin/users/some-user/role")]
+    [InlineData("POST", "/api/v1/auth/change-password")]
     [InlineData("GET", "/api/v1/admin/inventory")]
     [InlineData("POST", "/api/v1/admin/inventory")]
     [InlineData("GET", "/api/v1/admin/customers")]
@@ -94,6 +97,8 @@ public class AuthAccessTests
     [Theory]
     [InlineData("Cashier", "GET", "/api/v1/admin/users")]
     [InlineData("Cashier", "POST", "/api/v1/admin/users")]
+    [InlineData("Cashier", "POST", "/api/v1/admin/users/some-user/reset-password")]
+    [InlineData("Cashier", "POST", "/api/v1/admin/users/some-user/role")]
     [InlineData("Cashier", "GET", "/api/v1/admin/products")]
     [InlineData("Cashier", "POST", "/api/v1/admin/products")]
     [InlineData("Cashier", "PUT", "/api/v1/admin/products/1")]
@@ -113,6 +118,8 @@ public class AuthAccessTests
     [InlineData("Kitchen", "GET", "/api/v1/reports/summary?from=2027-01-01&to=2027-01-02")]
     [InlineData("Manager", "GET", "/api/v1/admin/users")]
     [InlineData("Manager", "POST", "/api/v1/admin/users")]
+    [InlineData("Manager", "POST", "/api/v1/admin/users/some-user/reset-password")]
+    [InlineData("Manager", "POST", "/api/v1/admin/users/some-user/role")]
     [InlineData("Manager", "PUT", "/api/v1/admin/settings")]
     public async Task Roles_outside_the_policy_are_forbidden(string role, string method, string route)
     {
@@ -140,6 +147,8 @@ public class AuthAccessTests
     [InlineData("Manager", "GET", "/api/v1/admin/discounts", HttpStatusCode.OK)]
     [InlineData("Manager", "GET", "/api/v1/reports/summary?from=2027-01-01&to=2027-01-02", HttpStatusCode.OK)]
     [InlineData("Administrator", "GET", "/api/v1/admin/users", HttpStatusCode.OK)]
+    [InlineData("Administrator", "POST", "/api/v1/admin/users/some-user/reset-password", HttpStatusCode.BadRequest)]
+    [InlineData("Administrator", "POST", "/api/v1/admin/users/some-user/role", HttpStatusCode.BadRequest)]
     [InlineData("Administrator", "GET", "/api/v1/admin/inventory", HttpStatusCode.OK)]
     [InlineData("Administrator", "GET", "/api/v1/admin/discounts", HttpStatusCode.OK)]
     [InlineData("Administrator", "GET", "/api/v1/reports/summary?from=2027-01-01&to=2027-01-02", HttpStatusCode.OK)]
@@ -148,6 +157,7 @@ public class AuthAccessTests
         await using var factory = new ApiFactory();
         using var client = SignedIn(factory, role);
         using var request = new HttpRequestMessage(new HttpMethod(method), route);
+        if (method is "POST" or "PUT") request.Content = JsonContent.Create(new { });
 
         var response = await client.SendAsync(request);
 

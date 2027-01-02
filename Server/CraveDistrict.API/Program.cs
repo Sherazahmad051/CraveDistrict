@@ -13,9 +13,13 @@ string Required(string key) => builder.Configuration[key]
 var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Required("Jwt:Key")));
 
 // Composition root: Application use cases, then Infrastructure adapters.
-builder.Services.AddApplication(new PricingSettings(
-    builder.Configuration.GetValue<decimal>("Orders:TaxRate"),
-    builder.Configuration.GetValue<decimal>("Orders:DeliveryFee")));
+builder.Services.AddApplication(
+    new PricingSettings(
+        builder.Configuration.GetValue<decimal>("Orders:TaxRate"),
+        builder.Configuration.GetValue<decimal>("Orders:DeliveryFee")),
+    new AuthTokenSettings(
+        TimeSpan.FromMinutes(builder.Configuration.GetValue("Auth:AccessTokenMinutes", 30d)),
+        TimeSpan.FromDays(builder.Configuration.GetValue("Auth:RefreshTokenDays", 7d))));
 builder.Services.AddSingleton(new RestaurantProfile(
     builder.Configuration["Restaurant:Name"] ?? "Crave District",
     builder.Configuration["Restaurant:Address"] ?? "",

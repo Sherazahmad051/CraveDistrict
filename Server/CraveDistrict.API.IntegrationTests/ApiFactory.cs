@@ -2,6 +2,7 @@ using CraveDistrict.Infrastructure.Persistence.Context;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -29,7 +30,11 @@ public class ApiFactory : WebApplicationFactory<Program>
             // Swap the SQL Server registration from AddInfrastructure for this test's in-memory database.
             services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<ApplicationDbContext>>();
-            services.AddDbContext<ApplicationDbContext>(o => o.UseInMemoryDatabase(_dbName));
+            // The in-memory store has no transactions; role changes and user creation still call
+            // BeginTransactionAsync, so let the in-memory provider ignore them (SQL Server runs them for real).
+            services.AddDbContext<ApplicationDbContext>(o => o
+                .UseInMemoryDatabase(_dbName)
+                .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
         });
     }
 

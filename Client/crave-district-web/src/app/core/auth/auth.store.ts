@@ -40,8 +40,9 @@ function readRoles(payload: Record<string, unknown>): string[] {
 }
 
 /**
- * In-memory authentication state. Tokens are deliberately not persisted:
- * a page reload asks staff to sign in again until refresh tokens exist.
+ * In-memory authentication state. Tokens are deliberately never persisted to
+ * localStorage/sessionStorage: a page reload asks the API to exchange the HttpOnly
+ * refresh cookie for a fresh access token (see AuthService.restore).
  */
 @Injectable({ providedIn: 'root' })
 export class AuthStore {
@@ -50,6 +51,8 @@ export class AuthStore {
   readonly token = computed(() => this.session()?.token ?? null);
   readonly roles = computed(() => this.session()?.roles ?? []);
   readonly subject = computed(() => this.session()?.subject ?? null);
+  /** Access-token expiry as epoch milliseconds, or null when the token has no `exp` claim. */
+  readonly expiresAt = computed(() => this.session()?.expiresAt ?? null);
   readonly isAuthenticated = computed(() => {
     const session = this.session();
     return !!session && (session.expiresAt === null || session.expiresAt > Date.now());

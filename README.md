@@ -32,14 +32,16 @@ powershell -ExecutionPolicy Bypass -File .\verify.ps1
 ```
 
 `verify.ps1` is the single local quality gate: backend tool restore, `dotnet build -warnaserror`
-(0 warnings), **142 backend tests** (Domain 14, Application 30, Infrastructure 5, API integration
-93), NuGet vulnerability audit, EF Core pending-model check, **62 Angular unit tests** (Vitest +
-happy-dom) and the production build. Add `-SkipBackend` or `-SkipFrontend` to run one side. The
-last full run passed in 109 s.
+(0 warnings), **167 backend tests** (Domain 14, Application 30, Infrastructure 8, API integration
+115 = 13 feature + 89 auth/RBAC/validation + 13 session tests), NuGet vulnerability audit, EF Core
+pending-model check, **99 Angular unit tests** (12 spec files, Vitest + happy-dom) and the
+production build. Add `-SkipBackend` or `-SkipFrontend` to run one side. The last full run
+(2027-01-02, Phase 2) passed in 111 s.
 
 The same checks run in GitHub Actions via `.github/workflows/ci.yml` (backend .NET 10 job and
 frontend Node 26 job) on pushes to `master`, pull requests and manual dispatch; the frontend job
-uploads the `dist` build as an artifact.
+uploads the `dist` build as an artifact. Both jobs were green on run `53252066983` (`e556c6f`);
+the run for each later push is checked the same way and recorded in `Documentation/TESTING.md`.
 
 Individual commands:
 
@@ -53,17 +55,19 @@ npm run test:ci        # single run (CI / verify.ps1)
 npm run test:coverage  # single run + coverage report in coverage/ (gitignored)
 ```
 
-Test commands, coverage baseline, CI details and the signed-in QA record are in
-`Documentation/TESTING.md`; the per-file client spec table is in
-`Documentation/FRONTEND_ARCHITECTURE.md`.
+Test commands, coverage (statements 48.52%, branches 65.35%, functions 36.02%, lines 43.65%),
+CI details and the signed-in QA records are in `Documentation/TESTING.md`; the per-file client
+spec table is in `Documentation/FRONTEND_ARCHITECTURE.md`.
 
 ## Frontend API binding
 `Client/crave-district-web/src/environments/environment.ts` and `environment.prod.ts` set
 `apiBaseUrl` and `hubBaseUrl` to `https://localhost:7100`, so the Angular app calls the API
 directly. The API allows the web origin through its `Frontend` CORS policy
 (`Cors:AllowedOrigins` in `Server/CraveDistrict.API/appsettings.json`, default
-`http://localhost:4200`). `proxy.conf.json` remains as a fallback if both environment URLs are set
-to `''` for a same-origin/relative deployment.
+`http://localhost:4200`) with credentials, because the refresh token travels only in the HttpOnly
+`crave_refresh` cookie (`Path=/api/v1/auth`, `Secure`, `SameSite=None`). `proxy.conf.json` remains
+as a fallback if both environment URLs are set to `''` for a same-origin/relative deployment
+(recommended for production so the cookie is first-party).
 
 Only one API instance can bind `https://localhost:7100`; stop any running API (Visual Studio or
 `dotnet run`) before starting another.
@@ -103,8 +107,15 @@ Endpoints added on top of the original contract (details in `Documentation/API_C
 `GET /api/v1/settings` (public), `PUT /api/v1/admin/settings` (Administrator),
 `/api/v1/admin/customers` CRUD/search (Administrator, Manager), `POST /api/v1/discounts/validate`
 (public) and `/api/v1/admin/discounts` CRUD (Administrator, Manager), and
-`GET /api/v1/billing/orders/{number}` (Administrator, Manager, Cashier). Saved settings drive
-tax/delivery pricing for new orders and the restaurant details/width on printed receipts.
+`GET /api/v1/billing/orders/{number}` (Administrator, Manager, Cashier). Phase 2 added sessions:
+`POST /api/v1/auth/login` keeps its `{ accessToken }` body and now sets the HttpOnly
+`crave_refresh` cookie; new `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` and
+`POST /api/v1/auth/change-password`; admin `POST /api/v1/admin/users/{id}/reset-password` and
+`POST /api/v1/admin/users/{id}/role` (API-only; no UI yet). Access tokens last
+`Auth:AccessTokenMinutes` (default 30) and refresh tokens `Auth:RefreshTokenDays` (default 7);
+disabling a user, changing a password or changing a role revokes existing sessions immediately.
+Saved settings drive tax/delivery pricing for new orders and the restaurant details/width on
+printed receipts.
 Promo codes are managed in Admin → Discounts (`/admin/discounts`), previewed with
 `POST /api/v1/discounts/validate`, and applied by the server on `POST /api/v1/orders` and
 `POST /api/v1/pos/orders` (optional `discountCode`): the order snapshots `discountCode` and
@@ -144,16 +155,20 @@ src/assets/        images, products, icons, fonts, branding
 Routes are lazy-loaded per area; the kitchen board receives `OrdersChanged` from `/hubs/orders`.
 Unit tests are co-located `*.spec.ts` files run with the Angular `unit-test` builder (Vitest +
 happy-dom); see `Documentation/TESTING.md`.
-The client keeps JWTs in memory, uses `Authorization: Bearer` only for `/api/*`, sends an
-`Idempotency-Key` on order creation, and never sends prices. Checkout and POS accept an optional
+The client keeps access JWTs in memory only (nothing in `localStorage`/`sessionStorage`),
+restores a staff session from the HttpOnly refresh cookie on reload, refreshes access tokens
+proactively and retries once on a `401` (sharing one refresh across concurrent failures), uses
+`Authorization: Bearer` only for `/api/*` (not the auth endpoints), sends an `Idempotency-Key` on
+order creation, and never sends prices. Every layout header shows the session menu (Change
+password → `/account/password`, Sign out) for signed-in staff. Checkout and POS accept an optional
 promo code that is validated on the server before and during order placement. Admin Customers,
-Admin Discounts and Admin Settings screens are wired to the API; Admin Orders is still a
-placeholder. See
+Admin Discounts, Admin Settings and Admin Users (incl. per-row Reset password) screens are wired
+to the API; Admin Orders is still a placeholder. See
 `Documentation/FRONTEND_ARCHITECTURE.md` for the full folder/state/data-flow map,
 `Documentation/UI_UX_BLUEPRINT.md` for the product UI/UX brief and `Documentation/PROJECT_ROADMAP.md`
 for what is built versus planned.
 
-The migrations `20261231092459_InitialCreate` and `20270101095707_AddOrderDiscount` (adds
-`Orders.DiscountCode` and `Orders.DiscountAmount`) live in
-`Server/CraveDistrict.Infrastructure/Persistence/Migrations`; the database is already migrated on
-this machine.
+The migrations `20261231092459_InitialCreate`, `20270101095707_AddOrderDiscount` (adds
+`Orders.DiscountCode` and `Orders.DiscountAmount`) and `20270102051352_AddRefreshTokens` (adds
+`RefreshToken`) live in `Server/CraveDistrict.Infrastructure/Persistence/Migrations`; the database
+is already migrated on this machine (26 tables, no pending model changes).

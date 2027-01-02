@@ -22,9 +22,10 @@ namespace CraveDistrict.Application;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddApplication(this IServiceCollection services, PricingSettings pricing)
+    public static IServiceCollection AddApplication(this IServiceCollection services, PricingSettings pricing, AuthTokenSettings authTokens)
     {
         services.AddSingleton(pricing);
+        services.AddSingleton(authTokens);
 
         services.AddScoped<ICategoryService, CategoryService>();
         services.AddScoped<IProductService, ProductService>();

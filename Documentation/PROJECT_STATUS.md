@@ -1,37 +1,77 @@
 # Project Status
-Last verified: 2027-01-01 (Phase 1 — quality gates, unit tests & CI baseline).
+Last verified: 2027-01-02 (Phase 2 — session & access security).
 
 ## Verified on this machine
 - `powershell -ExecutionPolicy Bypass -File .\verify.ps1` (repository root, clean shell): **passed
-  end-to-end in 109 s** — tools restore, `dotnet build CraveDistrict.sln -warnaserror`,
-  `dotnet test --no-build`, NuGet audit, EF pending-model check, `npm run test:ci`, `npm run build`.
+  end-to-end in 111 s** (final Phase 2 run) — tools restore, `dotnet build CraveDistrict.sln
+  -warnaserror` (0 warnings / 0 errors), `dotnet test --no-build`, NuGet audit (all 8 projects
+  clean), EF pending-model check (no pending model changes), `npm run test:ci`, `npm run build`
+  (zero warnings).
 - `dotnet build CraveDistrict.sln` (from `Server`): succeeds, 0 warnings, 0 errors.
-- `dotnet test CraveDistrict.sln`: **142 tests passing** — Domain 14, Application 30,
-  Infrastructure 5, API integration 93 (13 feature tests + 80 baseline auth/RBAC/validation cases in
-  `AuthAccessTests.cs`: anonymous `401` on 22 staff routes, garbage bearer `401`, wrong-role `403`,
-  allowed-role `200`/`404`, login/order/POS/payment/status/promo validation `400`).
-- Client tests (`npm run test:ci` from `Client/crave-district-web`): **62 tests passing in 8 spec
-  files** using `@angular/build:unit-test` + Vitest 5.1.2 + happy-dom (`auth.store`, guards, cart
-  store, POS store, order store, receipt slip, phone validator, kitchen preparation status).
-  `npm run test:coverage` (v8) baseline: statements 35.67% (325/911), branches 48.62% (141/290),
-  functions 25.49% (77/302), lines 29.2% (198/678); reports in `coverage/` (gitignored).
+- `dotnet test CraveDistrict.sln`: **167 tests passing** — Domain 14, Application 30,
+  Infrastructure 8 (`ModelTests` 2 incl. `RefreshToken` mapping, `RefreshTokenCodecTests` 3,
+  `DateTimeServiceTests` + `ReportQueryTests`), API integration 115 (13 feature tests + 89
+  `AuthAccessTests.cs` auth/RBAC/validation cases incl. the new auth/admin routes + 13
+  `SessionAuthTests.cs` tests for login cookie shape, refresh rotation/reuse/family revocation,
+  logout, change-password, admin reset-password/role change, disable/enable and stale-stamp `401`).
+- Client tests (`npm run test:ci` from `Client/crave-district-web`): **99 tests passing in 12 spec
+  files** using `@angular/build:unit-test` + Vitest 5.1.2 + happy-dom (`auth.store` 8,
+  `auth.service` 20, `auth.interceptor` 9, `change-password` 6, `session-menu` 2, guards 12,
+  `cart.store` 12, `pos.store` 11, `order.store` 6, receipt slip 7, phone validator 3, kitchen
+  preparation status 3). `npm run test:coverage` (v8) after Phase 2: statements 48.52% (527/1086),
+  branches 65.35% (249/381), functions 36.02% (125/347), lines 43.65% (351/804); reports in
+  `coverage/` (gitignored).
 - `.github/workflows/ci.yml`: backend (.NET 10.0.x) and frontend (Node 26) jobs matching
-  `verify.ps1`; YAML validated with `js-yaml` (exit 0). First GitHub Actions run `53129847185`
-  (on `fb6b77b`): **frontend job passed**; backend job passed build/tests/audit but failed the EF
-  pending-model step, because GitHub runners have no `Jwt:Key` user-secret for the EF design-time
-  host. Fixed in the workflow with step-only throwaway `Jwt__Key`/`ConnectionStrings__Default` env
+  `verify.ps1`; YAML validated with `js-yaml` (exit 0). First run `53129847185` (on `fb6b77b`):
+  frontend job passed; backend job failed only the EF pending-model step (no `Jwt:Key` user-secret
+  on runners). Fixed in `e556c6f` with step-only throwaway `Jwt__Key`/`ConnectionStrings__Default`
   values and current action majors (`checkout@v7`, `setup-dotnet@v6`, `setup-node@v7`,
-  `upload-artifact@v7`); confirming run recorded in `TESTING.md`.
-- `npm run build` (production) succeeds with zero warnings: initial main 311.54 kB JS / styles
-  18.26 kB CSS raw; `checkout` and `admin-discounts` compile as lazy chunks.
+  `upload-artifact@v7`); **confirming run `53252066983` (on `e556c6f`): both `Backend (.NET 10)`
+  and `Frontend (Angular 22)` jobs green.** Phase 2 push verified the same way after commit.
+- `npm run build` (production) succeeds with zero warnings: initial total 337.20 kB raw / 90.76 kB
+  transfer (main 318.73 kB / 87.00 kB, styles 18.48 kB / 3.76 kB); `checkout`, `admin-discounts`,
+  `admin-users` (3.48 kB) and `change-password` (2.47 kB) compile as lazy chunks.
 - `dotnet list CraveDistrict.sln package --vulnerable --include-transitive`: no vulnerable packages
-  reported by the configured NuGet sources (all 8 projects clean, including transitive packages).
-- EF Core migrations `20261231092459_InitialCreate` and `20270101095707_AddOrderDiscount` applied to
-  `localhost\SQLEXPRESS` / `CraveDistrictDb`; `dotnet ef migrations has-pending-model-changes`
-  reports `No changes have been made to the model since the last migration.` Schema has 25
-  application/identity tables plus `__EFMigrationsHistory`. `Orders` gained nullable
-  `DiscountCode nvarchar(40)` and non-null `DiscountAmount decimal(18,2)` default 0 (verified with
-  `sqlcmd`).
+  reported (all 8 projects clean, including transitive packages).
+- EF Core migrations `20261231092459_InitialCreate`, `20270101095707_AddOrderDiscount` and
+  `20270102051352_AddRefreshTokens` applied to `localhost\SQLEXPRESS` / `CraveDistrictDb`;
+  `dotnet ef migrations has-pending-model-changes` reports no pending changes. Schema has **26**
+  application/identity tables plus `__EFMigrationsHistory` (new `RefreshToken` table with unique
+  `TokenHash`, indexes on `FamilyId`/`UserId`, cascade FK to `AspNetUsers`, `RowVersion`).
+- **Phase 2 live API QA** (Development API from the CLI on `https://localhost:7100`, default token
+  lifetimes; throwaway `qa.cashier`/`qa.kitchen` users; full steps in `TESTING.md` "Phase 2 live API
+  QA"): **78 checks passed, 0 failed** — login body still exactly `{ accessToken }`, 86-char opaque
+  refresh cookie with `HttpOnly`/`Secure`/`SameSite=None`/`Path=/api/v1/auth`/expiry, token claims
+  `sub`/`stamp`/role; refresh rotation + old-cookie replay `401` + family revoked; logout `204` +
+  cookie cleared + replay `401` + idempotent for missing/unknown cookie; change-password (anon
+  `401`, wrong current `400` `Current password is incorrect.` `application/problem+json`, weak
+  `400`, old access/refresh/password invalid, new password login works, stamp changed);
+  admin reset-password (weak `400`, unknown `400` `User not found.`, non-admin `403`, old
+  access/refresh `401`, temp password works); role change (self `400`, unknown role `400`,
+  non-admin `403`, old tokens `401`, new role in token, Manager `403` on `/admin/users`);
+  disable/enable (revoked immediately, re-enable requires new login); table hygiene (1 active token
+  for qa.cashier, all hashes 64-char lowercase hex, raw tokens never stored).
+- **Phase 2 browser QA** (CLI API restarted with `Auth__AccessTokenMinutes=0.2` → 12 s tokens;
+  QA tab opened/closed without touching the user's `/menu` tabs; full steps in `TESTING.md` "Phase 2
+  browser QA"): **all passed** — reload restores the session via one `/auth/refresh` and stays on
+  `/pos/billing`; proactive refreshes observed at ~6.4 s/12.4 s/...; SPA nav after token expiry
+  worked and listed `CD-270101-F6EC1407 | Pending | Rs. 1,600 | Unpaid`; no tokens in
+  localStorage/sessionStorage/document.cookie; session menu in POS/Kitchen/Admin headers; change
+  password mismatch inline error, success `204` → session cleared → `/pos/login`, no further
+  refreshes, old password fails inline with no toast, new password signs in; kitchen-only staff
+  sent to `/kitchen/login` with success toast `Password changed. Sign in again with your new
+  password.`; Sign out → area login, guarded SPA nav redirects, reload stays signed out; admin
+  Users reset-password inline form (empty → `Enter a temporary password.`, valid → `Saved.`), old
+  session access/refresh `401` and temp password login `200`; session revoked elsewhere → toast
+  `Your session has expired. Sign in again.` + `/pos/login` on next SPA nav.
+- **Cleanup after Phase 2 QA**: QA browser tab closed; CLI API stopped (port 7100 free, no
+  listeners, process gone); `RefreshToken` rows and `qa.%@crave.test` users deleted; DB baseline:
+  AspNetUsers 1 (`Admin123@gmail.com`, Administrator), RefreshToken 0, Orders 1
+  (`CD-270101-F6EC1407`, Pending, Rs. 1600, Sheraz Ahmad, 03045966086, 2 items), OrderItem 2,
+  OrderItemModifier 0, Payment 0, OrderStatusHistory 0, KitchenTicket 0, Discount 0, Categories 11,
+  Products 1, ProductVariant 2, ProductAddon 3, AspNetRoles 4, InventoryItem 0, Customer 0,
+  RestaurantSetting 0, StockTransaction 0. Temp QA token files deleted. `ng serve` stays on
+  `http://localhost:4200`.
 - Phase 1 signed-in browser QA (Development API from the CLI + Angular dev server, four throwaway
   QA staff accounts created via the API and deleted afterwards; full steps/outcomes in `TESTING.md`
   "Phase 1 signed-in QA"): **all passed, no high/medium defects found.**
@@ -105,14 +145,39 @@ Last verified: 2027-01-01 (Phase 1 — quality gates, unit tests & CI baseline).
   `Frontend` CORS policy (`Cors:AllowedOrigins`, default `http://localhost:4200`; any
   header/method, credentials allowed) before authentication. `proxy.conf.json` remains as an
   optional relative-build fallback.
-- **Client structure**: `core/` (auth store/service, auth/role/permission guards, auth/error/loading
-  interceptors, SignalR service, app config, notification/theme services), four area layouts
-  (`public`, `pos`, `kitchen`, `admin` with external templates/styles), feature folders
+- **Client structure**: `core/` (auth store/service with `expiresAt`, restore/refresh/logout/
+  change-password and proactive refresh timer; auth/role/permission guards; auth interceptor with
+  single-flight refresh-and-retry on `401`; error/loading interceptors; SignalR service; app
+  config; notification/theme services), four area layouts (`public`, `pos`, `kitchen`, `admin`
+  with external templates/styles and `<app-session-menu>` in each header), feature folders
   (`storefront`, `catalog`, `orders`, `discounts`, `pos`, `kitchen`, `billing`, `reports`, `admin`,
-  `authentication`), shared loaders/validators/utilities and reserved `.gitkeep` folders, plus
-  `environments/` and `src/assets/` directories. All previous frontend URLs are preserved;
-  `/about` and `/pos/dashboard` are additive. Global loading bar and toast host are rendered by
-  the app root.
+  `authentication` incl. `change-password`), shared loaders/validators/utilities, `session-menu`
+  and reserved `.gitkeep` folders, plus `environments/` and `src/assets/` directories. All previous
+  frontend URLs are preserved; `/about`, `/pos/dashboard` and `/account/password` are additive.
+  Global loading bar and toast host are rendered by the app root.
+- **Sessions & access security (Phase 2)**:
+  - Backend: `RefreshToken` entity/table, `RefreshTokenCodec` (64-byte random base64url token,
+    SHA-256 hash stored only), `AuthTokenSettings` (`Auth:AccessTokenMinutes` default 30,
+    `Auth:RefreshTokenDays` default 7), `IdentityService` refresh rotation/reuse detection/family
+    revocation/logout/change-password/admin reset-password/role change/disable-enable, `RefreshTokenCookie`
+    (`crave_refresh`: HttpOnly, Secure, SameSite=None, Path `/api/v1/auth`, IsEssential, expiry),
+    `AuthController` (`POST /auth/login` unchanged body `{ accessToken }` + cookie,
+    `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/change-password`), `UsersController`
+    (`POST /admin/users/{id}/reset-password`, `POST /admin/users/{id}/role`), JWT validation with
+    `MapInboundClaims=false` + `stamp` check on every authenticated request (rejects disabled or
+    stamp-changed users with `The session is no longer valid. Sign in again.`), new `auth` rate
+    limit (30/min/IP) alongside `login` (5/min/IP) and `orders` (10/min/IP), `problem+json`
+    responses for validation errors, `UseExceptionHandler` ordered outside `GlobalExceptionMiddleware`.
+  - Client: `AuthStore.expiresAt`; `AuthService` app-init restore, single-flight refresh, proactive
+    timer (`lead = min(60 s, floor(remaining/2))`, min 1 s, transient retry 30 s), logout with
+    revoke + area-login redirect, `changePassword`, `handleSessionExpired` (single toast
+    `Your session has expired. Sign in again.`); auth interceptor refresh-and-retry once with
+    transient-vs-401 distinction; error interceptor silent on auth endpoints; `SessionMenu` in all
+    four layouts (Change password link, Sign out); standalone `/account/password` `ChangePassword`
+    screen (inline errors/server detail, success toast + POS/Kitchen login, all devices signed out);
+    admin Users per-row **Reset password** inline form (`Enter a temporary password.` / `Saved.`).
+  - Tests: backend 167, client 99 in 12 spec files; live API QA 78/78 and browser QA recorded in
+    `TESTING.md`.
 - **Website**: menu, search/category chips, product options, cart (local storage), checkout with
   client validation, optional promo code (server validation via `POST /api/v1/discounts/validate`,
   Apply/Remove, Enter applies without submitting, reset when the cart subtotal changes, estimate
@@ -128,8 +193,8 @@ Last verified: 2027-01-01 (Phase 1 — quality gates, unit tests & CI baseline).
   width, print CSS. Receipt data comes from the saved settings (restaurant name/address/phone and
   `receiptWidthMm`); the receipt adds a `Discount (CODE)  -amount` row when the order has a
   discount.
-- **Admin**: products (add/edit + category quick-add), categories, users (add/enable/disable),
-  inventory (add/movement/history), customers (list, add, delete), discounts (list, add, edit,
+- **Admin**: products (add/edit + category quick-add), categories, users (add/enable/disable,
+  per-row reset password inline form revoking the user's sessions immediately), inventory (add/movement/history), customers (list, add, delete), discounts (list, add, edit,
   delete; code, type, value, minimum order, usage limit, valid-from/valid-to local↔UTC, validation
   hints, confirm before delete; browser-verified while signed in during Phase 1 QA), settings
   (restaurant profile, tax rate as a fraction, delivery
@@ -140,10 +205,11 @@ Last verified: 2027-01-01 (Phase 1 — quality gates, unit tests & CI baseline).
 - **Quality gates**: root `verify.ps1` (backend tool restore/build with `-warnaserror`/tests/NuGet
   audit/EF pending-model check/frontend tests/production build, optional `-SkipBackend`/
   `-SkipFrontend`), `.github/workflows/ci.yml` (backend .NET 10 + frontend Node 26 jobs, `dist`
-  artifact), 80 baseline auth/RBAC/validation integration cases, Angular unit test target (Vitest +
-  happy-dom, `test`/`test:ci`/`test:coverage` scripts, 8 co-located `*.spec.ts` files, 62 tests),
-  `readRoles` hardened to drop whitespace-only role claims. `AuthStore` remains in-memory by design
-  (refresh tokens in Phase 2).
+  artifact; run `53252066983` both green), 89 auth/RBAC/validation + 13 session + 13 feature
+  integration cases (115), Angular unit test target (Vitest + happy-dom, `test`/`test:ci`/
+  `test:coverage` scripts, 12 co-located `*.spec.ts` files, 99 tests), `readRoles` hardened to drop
+  whitespace-only role claims. Access tokens remain in memory only; the refresh token lives in the
+  API's HttpOnly cookie.
 - **Discounts applied end-to-end**:
   - `Order` stores a snapshot of the applied promo: `DiscountCode` (max 40) and `DiscountAmount`
     (`decimal(18,2)`) with `ApplyDiscount(code, amount)` (rejects a blank code, a second discount,
@@ -187,24 +253,25 @@ Last verified: 2027-01-01 (Phase 1 — quality gates, unit tests & CI baseline).
 ## Schema-ready but not exposed in the UI
 `ProductImage`, `ModifierGroup`, `ModifierOption`, `OrderItemModifier` and `KitchenTicket` have
 domain classes, EF configurations and tables but no endpoints or UI yet. There is no admin UI for
-billing yet, and Admin Orders remains a placeholder screen.
+billing yet, Admin Orders remains a placeholder screen, and `POST /admin/users/{id}/role` has no UI
+yet (Phase 6). Self-service forgot-password has no UI/API yet (admin reset-password covers staff
+today; self-service email reset needs SMTP config).
 
 ## Missing
 Dedicated admin orders/roles screens, deals, refunds, modifier/image editing, customer
-accounts/loyalty/order history, split payments/invoices, refresh tokens/logout UX, password reset,
+accounts/loyalty/order history, split payments/invoices, forgot-password/self-service reset,
 tracking timeline/live updates, edit/delete for products/categories/users, shared UI primitive
-library, dark-theme palette, real product imagery, concurrent-safe discount redemption, deeper
-Angular unit coverage beyond the 62-test Phase 1 baseline (statements 35.67%), browser E2E/visual
-regression suites, and the remaining manual browser checklist items. CI is configured; the first
-run exposed a missing-user-secret issue in the EF check on GitHub runners, fixed in the workflow
-and re-verified on the next push.
+library, dark-theme palette, real product imagery, concurrent-safe discount redemption, hashed
+tracking tokens, proxy-aware rate limits, security headers/CSP/HSTS, startup config validation,
+token redaction in logs, real SQL Server integration tests, browser E2E/visual/axe suites, deeper
+Angular unit coverage beyond the current 99-test baseline (statements 48.52%), and the remaining
+manual checklist items (real printer QA, fresh-machine setup, backup/restore, Lighthouse).
 
 ## Next
-Execute Phase 2 — Session & access security in `COMPLETION_PLAN.md`: refresh-token schema and
-migration, `POST /auth/refresh` (HttpOnly cookie, rotation, reuse detection), `POST /auth/logout`,
-`POST /auth/change-password`, admin `POST /admin/users/{id}/reset-password`, validating access
-tokens against current user state (disabled/lockout, security stamp), and Angular session restore,
-single-flight refresh-and-retry interceptor, sign-out controls and password-change UI. After that,
-Phase 3 — data integrity, concurrency & privacy. See `COMPLETION_PLAN.md` for the 14-phase plan,
-`TESTING.md` for the manual checklist still to walk (including real-printer QA) and
-`UI_UX_BLUEPRINT.md` for the screen-level UX backlog.
+Execute Phase 3 — Data integrity, concurrency & privacy in `COMPLETION_PLAN.md`: hashed tracking
+tokens (migration + backfill), transactional order+discount redemption with a conditional update
+(and `Discount` rowversion), payment concurrency, env-gated real SQL Server integration harness in
+CI, proxy-aware rate limits across login/refresh/tracking/validate/orders, security headers
+(CSP/HSTS etc.), `access_token` redaction in logs, and startup configuration validation. See
+`COMPLETION_PLAN.md` for the 14-phase plan, `TESTING.md` for the manual checklist still to walk
+(including real-printer QA) and `UI_UX_BLUEPRINT.md` for the screen-level UX backlog.

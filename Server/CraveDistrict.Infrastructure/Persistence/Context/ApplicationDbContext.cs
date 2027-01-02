@@ -31,6 +31,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
     public DbSet<Discount> Discounts => Set<Discount>();
     public DbSet<RestaurantSetting> RestaurantSettings => Set<RestaurantSetting>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder b) =>
         b.Properties<decimal>().HavePrecision(18, 2);

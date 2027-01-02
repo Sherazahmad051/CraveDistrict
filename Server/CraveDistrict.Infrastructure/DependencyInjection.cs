@@ -27,7 +27,10 @@ public static class DependencyInjection
                 o.User.RequireUniqueEmail = true;
             })
             .AddRoles<ApplicationRole>()
-            .AddEntityFrameworkStores<ApplicationDbContext>();
+            .AddEntityFrameworkStores<ApplicationDbContext>()
+            .AddDefaultTokenProviders();
+        // Reset-password tokens are protected with ASP.NET Core Data Protection.
+        services.AddDataProtection();
 
         services.AddHttpContextAccessor();
         services.AddSingleton(signingKey);

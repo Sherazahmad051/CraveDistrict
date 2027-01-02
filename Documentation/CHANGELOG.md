@@ -1,4 +1,75 @@
 # Changelog
+## 2027-01-02 — Phase 2: session & access security
+- **Schema**: new EF migration `20270102051352_AddRefreshTokens` adds the `RefreshToken` table
+  (Id, UserId FK cascade to `AspNetUsers`, unique `TokenHash` 64-char lowercase hex, `FamilyId`,
+  `CreatedAt`, `ExpiresAt`, `RevokedAt?`, `ReplacedByTokenHash?`, `SecurityStamp`, `DeviceInfo?`
+  max 200, `RowVersion`) with indexes on `FamilyId`/`UserId`; applied to `CraveDistrictDb`; no
+  pending model changes; 26 tables total. Only SHA-256 hashes of refresh tokens are stored.
+- **Backend auth**: `AuthTokenSettings` (`Auth:AccessTokenMinutes` default 30,
+  `Auth:RefreshTokenDays` default 7); `IdentityService` issues an access JWT (`sub`, `jti`,
+  `stamp`, role) plus a 64-byte random refresh token (`RefreshTokenCodec`); refresh rotates the
+  token in the same family and revokes the presented row; replaying a revoked/rotated token
+  returns `401` and revokes the whole family (concurrent rotation handled by `RowVersion` + family
+  revocation); logout revokes the family; change-password, admin reset-password, role change and
+  disable/enable revoke all refresh tokens and change the security stamp. New endpoints:
+  `POST /api/v1/auth/refresh` (anonymous, rotates the `crave_refresh` cookie, returns
+  `{ accessToken }`), `POST /api/v1/auth/logout` (anonymous, idempotent `204`, clears the cookie),
+  `POST /api/v1/auth/change-password` (`[Authorize]`, `204`, clears the caller's cookie), admin
+  `POST /api/v1/admin/users/{id}/reset-password` and `POST /api/v1/admin/users/{id}/role` (blocks
+  changing the caller's own role; no UI until Phase 6). `POST /api/v1/auth/login` keeps its
+  `{ accessToken }` response shape and now also sets the cookie via `RefreshTokenCookie`
+  (`crave_refresh`: `HttpOnly`, `Secure`, `SameSite=None`, `Path=/api/v1/auth`, `IsEssential`,
+  refresh-lifetime expiry). JWT bearer validation uses `MapInboundClaims = false` and
+  `OnTokenValidated` rejects missing/locked-out users or a stale `stamp` with `401`
+  ProblemDetails `The session is no longer valid. Sign in again.` (tokens without `stamp` are
+  skipped for hand-minted test JWTs). Disabling sets `LockoutEnd = DateTimeOffset.MaxValue` and
+  changes the stamp; re-enabling does not revive old tokens. New rate-limit policy `auth`
+  (30/min/IP) on refresh/logout/change-password (`login` stays 5/min/IP). `UseExceptionHandler`
+  is registered before `GlobalExceptionMiddleware` so validation errors stay ProblemDetails
+  `application/problem+json` instead of generic `500`.
+- **Client**: `AuthStore.expiresAt`; `AuthService` gains `restore()` (app initializer; one
+  `POST /auth/refresh` with `withCredentials` when the cookie exists), single-flight `refresh()`,
+  proactive refresh timer (`REFRESH_LEAD_MS = 60 s`, half of short remaining lifetimes, minimum
+  1 s, transient failures retry in 30 s, 401/403 ends the session), `logout()` (clears state,
+  revokes the cookie, redirects to the area login), `changePassword()` and
+  `handleSessionExpired()` (one toast `Your session has expired. Sign in again.` + area login).
+  `auth.interceptor` skips auth endpoints, refreshes and retries once on `401` (shared refresh,
+  transient-vs-401 distinction); `error.interceptor` is silent for auth endpoints. New
+  `SessionMenu` (`Change password` + `Sign out`, hidden for guests) in all four layouts; new
+  standalone `/account/password` `ChangePassword` screen (inline mismatch/empty errors, server
+  detail, success toast `Password changed. Sign in again with your new password.` then
+  `/pos/login` or `/kitchen/login`); Admin → Users per-row **Reset password** inline form
+  (`Temporary password for <email>`, empty → `Enter a temporary password.`, success → `Saved.`,
+  list reload). No tokens in `localStorage`/`sessionStorage`.
+- **Tests**: backend **167** (Domain 14, Application 30, Infrastructure 8 = `ModelTests` 2,
+  `RefreshTokenCodecTests` 3, `DateTimeServiceTests`/`ReportQueryTests`; API integration 115 =
+  13 feature + 89 `AuthAccessTests` + 13 `SessionAuthTests`). Client **99 tests in 12 spec files**
+  (`auth.store` 8, `auth.service` 20, `auth.interceptor` 9, `change-password` 6, `session-menu` 2,
+  guards 12, `cart.store` 12, `pos.store` 11, `order.store` 6, `receipt-slip` 7, phone validator 3,
+  kitchen status 3). Coverage after Phase 2: statements 48.52% (527/1086), branches 65.35%
+  (249/381), functions 36.02% (125/347), lines 43.65% (351/804).
+- **Verified**: `verify.ps1` green end-to-end in 111 s (0 warnings / 0 errors, NuGet audit clean,
+  EF pending-model check clean, production build zero warnings; initial 337.20 kB raw / 90.76 kB
+  transfer, lazy `change-password` 2.47 kB and `admin-users` 3.48 kB). Live API QA script
+  (temporary, not committed) **78/78 checks passed**: login body still exactly `{ accessToken }`,
+  cookie attributes, rotation + replay family revocation, logout idempotency, change-password,
+  admin reset-password, role change, disable/enable, hashes-only storage. Browser QA in an
+  isolated QA tab with `Auth__AccessTokenMinutes=0.2` (12 s tokens): reload restore via one
+  `/auth/refresh`, proactive refresh, navigation after expiry, change-password mismatch/success
+  and old-password inline failure, kitchen redirect, sign-out + reload signed out, admin reset
+  form, revoked-session expiry toast — all passed, no high/medium defects. QA users
+  (`qa.%@crave.test`), refresh tokens and temp files removed; CLI API stopped and port 7100 free;
+  DB verified at baseline (the user's order `CD-270101-F6EC1407` untouched).
+- **Docs**: `API_CONTRACT.md` (Sessions and tokens section, new public/admin rows), `DATABASE_DESIGN.md`
+  (`RefreshToken` table/rules/indexes, migration list), `ARCHITECTURE.md` (layout, DI, pipeline
+  order, token lifecycle, Security section, test/CI counts), `DECISIONS.md` (#5 and #17 updated,
+  new #18), `FRONTEND_ARCHITECTURE.md` (auth flow, session lifecycle, routes, interceptors,
+  change-password, session menu, verification checklist, gaps), `UI_UX_BLUEPRINT.md` (new route,
+  layouts, 7.6 Authentication & session, users reset form, inventory/backlog), `TESTING.md` (test
+  tables, coverage, CI confirming run, Phase 2 live API QA, Phase 2 browser QA, manual checklist,
+  must-fix list), `PROJECT_STATUS.md`, `COMPLETION_PLAN.md` (Phase 2 Done + evidence + progress
+  tracker), `PROJECT_ROADMAP.md`, `README.md`.
+
 ## 2027-01-02 — CI fix: EF pending-model check on GitHub runners
 - First CI run `53129847185` (on `fb6b77b`): frontend job passed; backend job passed tool restore,
   build `-warnaserror`, tests and NuGet audit, then failed the EF pending-model check because
@@ -9,6 +80,8 @@
   `upload-artifact@v7`) to drop the deprecated Node 20 runtime. YAML re-validated with `js-yaml`.
 - Docs updated with the run result and fix (`TESTING.md`, `PROJECT_STATUS.md`, `ARCHITECTURE.md`,
   `COMPLETION_PLAN.md`, `PROJECT_ROADMAP.md`, `CHANGELOG.md`).
+- Confirming run **`53252066983` on `e556c6f`: both `Backend (.NET 10)` and `Frontend (Angular 22)`
+  jobs green** (verified through the GitHub API).
 
 ## 2027-01-01 — Phase 1: quality gates, unit tests & CI baseline
 - Client test harness: added the `@angular/build:unit-test` `test` target in `angular.json`
