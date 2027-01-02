@@ -13,6 +13,19 @@ public class GlobalExceptionMiddleware(RequestDelegate next, ILogger<GlobalExcep
         {
             await next(context);
         }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            logger.LogDebug("Request {Method} {Path} was canceled by the client.", context.Request.Method, context.Request.Path);
+            if (!context.Response.HasStarted)
+                context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+        }
+        catch (Exception e) when (context.RequestAborted.IsCancellationRequested)
+        {
+            // e.g. EF Core wrapping a SQL batch-abort SqlException in InvalidOperationException when the client disconnects.
+            logger.LogDebug(e, "Request {Method} {Path} ended after the client canceled the request.", context.Request.Method, context.Request.Path);
+            if (!context.Response.HasStarted)
+                context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+        }
         catch (Exception e)
         {
             logger.LogError(e, "Unhandled error while processing {Method} {Path}", context.Request.Method, context.Request.Path);

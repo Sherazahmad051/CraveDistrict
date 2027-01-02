@@ -1,15 +1,20 @@
 <div class="flex min-h-dvh flex-col md:flex-row">
-  <header class="flex flex-wrap items-center gap-4 bg-charcoal p-4 text-cream md:w-56 md:flex-col md:items-start">
-    <a routerLink="/" class="font-display text-2xl font-bold uppercase text-mustard">{{ brand.name }}</a>
-    <span class="rounded-full border border-mustard px-3 py-1 text-xs font-semibold uppercase tracking-wide text-mustard">Admin</span>
-    <nav class="flex flex-wrap gap-1 md:flex-col" aria-label="Main">
+  <a class="cd-skip-link" href="#main-content">Skip to content</a>
+  <header class="flex flex-wrap items-center gap-3 bg-panel p-4 text-on-panel md:w-60 md:shrink-0 md:flex-col md:items-stretch md:gap-4">
+    <div class="flex items-center gap-2">
+      <a routerLink="/" class="font-display text-2xl font-bold uppercase leading-none text-mustard">{{ brand.name }}</a>
+      <span class="rounded-full border border-mustard px-2.5 py-0.5 text-[0.65rem] font-bold uppercase tracking-[0.14em] text-mustard">Admin</span>
+    </div>
+    <nav class="flex w-full flex-wrap gap-1 md:flex-col" aria-label="Main">
       @for (link of links(); track link.path) {
-        <a [routerLink]="link.path" routerLinkActive="bg-ember text-white"
-           [routerLinkActiveOptions]="{ exact: true }"
-           class="rounded-lg px-3 py-3">{{ link.label }}</a>
+        <a [routerLink]="link.path" routerLinkActive="bg-ember text-white" ariaCurrentWhenActive="page"
+           class="rounded-xl px-3.5 py-2.5 text-sm font-semibold hover:bg-white/10">{{ link.label }}</a>
       }
     </nav>
-    <app-session-menu class="w-full md:mt-auto md:w-auto" />
+    <div class="flex w-full flex-wrap items-center gap-2 md:mt-auto md:flex-col md:items-start">
+      <app-theme-toggle />
+      <app-session-menu />
+    </div>
   </header>
-  <main class="min-w-0 flex-1"><router-outlet /></main>
+  <main id="main-content" tabindex="-1" class="min-w-0 flex-1 outline-none"><router-outlet /></main>
 </div>

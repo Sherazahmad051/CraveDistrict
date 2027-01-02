@@ -5,8 +5,19 @@
   <title>Crave District</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Crave District — bold fast food cooked to order. Browse the menu, order for takeaway or delivery, and follow your order.">
+  <meta name="theme-color" content="#16110F">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="preload" href="/assets/fonts/barlow-condensed-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    // Apply the saved theme before first paint so the page never flashes the wrong scheme.
+    try {
+      var stored = localStorage.getItem('crave-theme');
+      var dark = stored === 'dark' || (stored === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      if (dark) { document.documentElement.dataset.theme = 'dark'; document.documentElement.style.colorScheme = 'dark'; }
+    } catch (e) { /* storage unavailable */ }
+  </script>
 </head>
 <body><app-root></app-root></body>
 </html>

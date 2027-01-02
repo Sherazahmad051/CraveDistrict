@@ -5,6 +5,9 @@ import { Reports } from '../../reports/reports';
   selector: 'app-admin-reports',
   imports: [Reports],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<app-reports />`,
+  template: `
+    <app-reports heading="Reports"
+                 subtitle="Sales, best sellers, categories and payment methods for the dates you choose." />
+  `,
 })
 export class AdminReports {}

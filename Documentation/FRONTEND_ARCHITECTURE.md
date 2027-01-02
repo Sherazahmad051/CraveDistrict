@@ -334,35 +334,53 @@ a `Discount (CODE)  -amount` row between the subtotal and tax whenever the recei
 non-zero `discountAmount` (the KOT does not show prices or discounts).
 
 ### Admin
-`AdminPage` is an undecorated abstract base providing `http`, `message` signal and `send(request,
-done)` which sets “Saved.” and runs the reload callback on success, or surfaces `error.error.detail`
-/ the permission message on failure. `ADMIN_FORM_STYLES` keeps the compact form look. Actual screens:
+Rebuilt in UI/UX area F on the shared UI kit (semantic tokens, `app-field` / `appInput` /
+`appButton`, `app-page-header`, loading skeletons, empty states, error + retry and stale banners).
+`AdminPage` (`features/admin/admin-page.ts`) is the abstract base: it provides `http`,
+`message`/`failed`/`busy` signals and `formVersion`. `send(request, done, success = 'Saved.')`
+runs one request at a time (double-submit guarded), clears the previous message, reports success
+and bumps `formVersion` (templates wrap forms in `@for (v of [formVersion()]; track v)` so a
+successful save re-renders the form empty); failures set `failed` via `adminErrorText()` —
+`401` → `Session expired. Sign in again.`, otherwise the API `detail` or `title`, else
+`Not saved. Check the fields and your permission.`. `warn(text)` shows local validation in the
+same line. `<app-admin-status [message] [failed]>` renders success as `role="status"` and failure
+as `role="alert"`. Destructive/session-revoking actions go through `ConfirmService`, never
+`window.confirm()`. Screens:
+- `AdminDashboard` / `AdminReports`: thin wrappers around the shared `Reports` component
+  (`heading` / `subtitle` inputs; date range defaulting to today in Pakistan time, summary cards
+  and four bar lists).
 - `AdminProducts` (products list/form + `CategoryCreateForm` quick-add),
 - `AdminCategories` (category list + create form),
-- `AdminUsers` (add user, enable/disable, per-row **Reset password** inline form — opens under the
-  row with an input labelled `Temporary password for <email>` (10+ chars, Identity policy), **Set
-  password** / **Cancel**; empty submit shows `Enter a temporary password.` and keeps the form
-  open; success shows `Saved.`, closes the form and reloads the list. Resetting a user revokes
-  their sessions immediately and logs the caller out too if they reset themselves),
-- `AdminInventory` (add item, stock movement, history),
-- `AdminCustomers` (customer list, add form, delete via `/api/v1/admin/customers`),
-- `AdminDiscounts` at `/admin/discounts` (`admin.access`; nav link after Customers): lists promo
-  codes from `GET /api/v1/admin/discounts`; form for code, type (`Percentage`/`FixedAmount`),
-  value, minimum order, usage limit and optional valid-from/valid-to (`datetime-local` converted
-  to UTC ISO strings on save and back to local values when editing); Edit pre-fills the form with
-  an `editing` signal, Delete asks for `confirm()` first; shows usage `timesUsed / limit` and the
-  validation hints (percentage 1-100, one code per order, dates stored in UTC),
+- `AdminOrders` (`/admin/orders`, `admin.access`): real register from `GET /api/v1/orders?page=N`
+  (20 per page, newest first) with search, status chips, Previous/Next paging, next-valid-status
+  actions, confirm-guarded cancel, kitchen ticket link and receipt link for paid orders,
+- `AdminUsers` (add user, change role with confirmation, enable/disable, per-row **Reset
+  password** inline form — opens under the row with an input labelled `Temporary password for
+  <email>` (10+ chars, Identity policy), **Set password** / **Cancel**; empty submit shows `Enter
+  a temporary password.` and keeps the form open; success shows `Saved.`, closes the form and
+  reloads the list. Role change, disabling and resetting revoke that user's sessions immediately;
+  the signed-in administrator's own row cannot be disabled or re-roled),
+- `AdminInventory` (add item, stock movement with local validation, history, Low stock badge),
+- `AdminCustomers` (list, add/edit — keeping the linked `userId` — search, confirm-guarded delete),
+- `AdminDiscounts` at `/admin/discounts` (`admin.access`): lists promo codes from
+  `GET /api/v1/admin/discounts`; form for code, type (`Percentage`/`FixedAmount`), value, minimum
+  order, usage limit and optional valid-from/valid-to (`datetime-local` converted to UTC ISO
+  strings on save and back to local values when editing); Edit pre-fills the form, Delete asks
+  through `ConfirmService` first; shows usage `timesUsed / limit` and validation hints
+  (percentage 1-100, one code per order, dates stored in UTC),
 - `AdminSettings` (restaurant name, address, phone, tax rate as a fraction, delivery fee and
-  receipt width via `GET /api/v1/settings` + `PUT /api/v1/admin/settings`; Administrator only),
-- `AdminDashboard` / `AdminReports` (thin wrappers around the shared `Reports` component),
-- `AdminOrders` (dedicated placeholder component around `PlaceholderPage`; order actions already
-  exist in POS Orders).
+  receipt width via `GET /api/v1/settings` + `PUT /api/v1/admin/settings`; Administrator only).
 
 ### Authentication
 All three area login routes lazy-load the same `Login` component. Route `data.next` binds to its
 `next` input and decides the post-login destination; without it, POS goes to `/pos/billing`.
-Failed logins stay inline (`Sign in failed. Check your details and that the API is running.`), with
-no toast; success stores the access token in memory and the API sets the HttpOnly refresh cookie.
+The form uses `app-field` / `appInput` labelled Email and Password fields, a full-width primary
+button ("Signing in..." with `disabled` + `aria-busy` while pending, repeated submits ignored),
+and an inline danger alert only when there is an error (`aria-invalid` on both fields).
+`loginErrorText()` maps `401` → `Email or password is incorrect.`, `429` → `Too many sign-in
+attempts. Wait a minute and try again.`, `0` → `Cannot reach the server. Check your connection
+and try again.`, else the API `detail` or `Sign in failed. Check your details and try again.`. No
+toast is shown; success stores the access token in memory and the API sets the HttpOnly refresh cookie.
 A page reload triggers `AuthService.restore()` (one `/auth/refresh`) and keeps the staff member
 signed in; an expired/invalid refresh cookie leaves them on the area login silently.
 `Register` exists only as an explanatory component and is not routed because public
@@ -471,14 +489,17 @@ Manual/live checks (API running with seeded database):
     `Your session has expired. Sign in again.` and redirects to the area login on the next API call.
 
 ## 10. Known client gaps
-Admin Orders remains a placeholder; unit coverage is still a baseline (statements 48.52%) and
-there is no browser E2E/axe/visual suite yet; promo codes apply at checkout/POS only (no
-cart-level discount code, deals or stacked discounts yet); no shared UI primitive library beyond
-`LoadingState`, `SessionMenu` and inline patterns; theme service is not exposed in the UI and dark
-tokens are not designed; images/fonts folders are empty; no offline/PWA support; no i18n; no route
-transition animations; no accessible fallback for native `confirm()` yet; no admin UI for role
-changes or user self-service forgot-password (SMTP) yet; `SessionMenu` is inside the header/sidebar
-rather than a dropdown; login screen still lacks show/hide password and caps-lock hints. Phase 2
+*Updated after the UI/UX rebuild (areas A–G, 2027-01-02): the shared UI kit now lives in
+`src/app/shared/ui/`, the light/dark theme service and toggle ship in every layout, fonts are
+self-hosted, `ConfirmService` replaces native `confirm()`, Admin Orders is a real register and
+role changes have a UI. The rebuild was verified by 231 component/unit tests and production
+builds; interactive browser QA of the new screens is still pending. Remaining gaps:* unit coverage
+has not been re-measured since Phase 2 (statements 48.52%) and there is no browser E2E/axe/visual
+suite yet; promo codes apply at checkout/POS only (no cart-level discount code, deals or stacked
+discounts yet); product imagery is an original CSS/SVG monogram tile (no photography); no
+offline/PWA support; no i18n; no route transition animations; no user self-service
+forgot-password (SMTP) yet; `SessionMenu` is inside the header/sidebar rather than a dropdown;
+login still lacks show/hide password and caps-lock hints. Phase 2
 shipped refresh-cookie session restore, proactive + 401 refresh-and-retry, sign-out controls,
 change-password and admin reset-password (browser-verified in Phase 2 QA). Admin Discounts, the
 POS promo/payment/receipt flow and role redirects were browser-verified while signed in during

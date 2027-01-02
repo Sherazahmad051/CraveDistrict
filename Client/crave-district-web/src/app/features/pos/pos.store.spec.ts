@@ -251,4 +251,97 @@ describe('PosStore', () => {
     store.create();
     expect(api.placePosOrder.mock.calls[1][1]).not.toBe(keyBefore);
   });
+
+  it('edits line quantities within 1-50 and rotates the key on every real change', () => {
+    const { api, store } = setup();
+    api.placePosOrder.mockReturnValue(throwError(() => httpError(500, 'Server busy.')));
+    store.add(burger, regular, []);
+    store.create();
+    const firstKey = api.placePosOrder.mock.calls[0][1];
+
+    store.setQuantity(0, 3);
+    expect(store.lines()[0].quantity).toBe(3);
+    expect(store.message()).toBe('');
+    store.create();
+    expect(api.placePosOrder.mock.calls[1][1]).not.toBe(firstKey);
+
+    // No-op edits keep the key so a retry of the same ticket stays idempotent.
+    const key = api.placePosOrder.mock.calls[1][1];
+    store.setQuantity(0, 3);
+    store.setQuantity(1, 5);
+    store.changeQuantity(0, 0);
+    store.create();
+    expect(api.placePosOrder.mock.calls[2][1]).toBe(key);
+
+    store.changeQuantity(0, 60);
+    expect(store.lines()[0].quantity).toBe(50);
+    store.changeQuantity(0, -100);
+    expect(store.lines()[0].quantity).toBe(1);
+  });
+
+  it('changes the table number through the store and rotates the key', () => {
+    const { api, store } = setup();
+    api.placePosOrder.mockReturnValue(throwError(() => httpError(500, 'Server busy.')));
+    store.add(burger, regular, []);
+    store.create();
+    const firstKey = api.placePosOrder.mock.calls[0][1];
+
+    store.setTable('7');
+    store.setTable('7');
+    expect(store.tableNumber()).toBe('7');
+    store.create();
+    expect(api.placePosOrder.mock.calls[1][1]).not.toBe(firstKey);
+    expect(api.placePosOrder.mock.calls[1][0]).toMatchObject({ type: 'DineIn', tableNumber: '7' });
+  });
+
+  it('ignores ticket edits while an order is open or a request is in flight', () => {
+    const { api, store } = setup();
+    const pending = new Subject<PosOrderResult>();
+    api.placePosOrder.mockReturnValue(pending);
+    store.add(burger, regular, []);
+    store.create();
+
+    store.add(burger, regular, []);
+    store.setQuantity(0, 4);
+    store.remove(0);
+    store.setTable('9');
+    store.setDiscount('SAVE10');
+    expect(store.lines()).toHaveLength(1);
+    expect(store.lines()[0].quantity).toBe(1);
+    expect(store.tableNumber()).toBe('');
+    expect(store.discountCode()).toBe('');
+
+    pending.next(placed);
+    pending.complete();
+    store.setQuantity(0, 4);
+    store.remove(0);
+    expect(store.lines()[0].quantity).toBe(1);
+  });
+
+  it('marks failures and clears the failure flag on the next ticket change', () => {
+    const { api, store } = setup();
+    api.placePosOrder.mockReturnValue(throwError(() => httpError(500, 'Server busy.')));
+    store.add(burger, regular, []);
+    store.create();
+    expect(store.failed()).toBe(true);
+
+    store.setTable('2');
+    expect(store.failed()).toBe(false);
+    expect(store.message()).toBe('');
+  });
+
+  it('records a card payment without cash change and says so', () => {
+    const { api, store } = setup();
+    api.placePosOrder.mockReturnValue(of(placed));
+    api.takePayment.mockReturnValue(of({ change: 0 }));
+    store.add(burger, regular, []);
+    store.create();
+
+    store.pay('Card', 0);
+
+    expect(api.takePayment).toHaveBeenCalledWith(placed.number, 'Card', 0);
+    expect(store.message()).toBe(`${placed.number} recorded as paid by card.`);
+    expect(store.failed()).toBe(false);
+    expect(store.lastPaid()).toBe(placed.number);
+  });
 });

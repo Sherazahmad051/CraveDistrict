@@ -32,7 +32,9 @@ public static class ApplicationBuilderExtensions
         {
             await next();
             var path = context.Request.Path;
-            if (HttpMethods.IsPost(context.Request.Method) && context.Response.StatusCode < 300 &&
+            // A quote is a read-only preview: do not tell kitchen/admin screens that an order changed.
+            var isQuote = path.StartsWithSegments("/api/v1/orders/quote");
+            if (HttpMethods.IsPost(context.Request.Method) && context.Response.StatusCode < 300 && !isQuote &&
                 (path.StartsWithSegments("/api/v1/orders") || path.StartsWithSegments("/api/v1/pos")))
                 await context.RequestServices.GetRequiredService<IHubContext<OrderHub>>().Clients.All.SendAsync("OrdersChanged");
         });

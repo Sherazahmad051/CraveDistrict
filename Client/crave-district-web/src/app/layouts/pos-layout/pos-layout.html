@@ -1,15 +1,22 @@
 <div class="flex min-h-dvh flex-col">
-  <header class="flex flex-wrap items-center gap-4 bg-charcoal p-4 text-cream">
-    <a routerLink="/" class="font-display text-2xl font-bold uppercase text-mustard">{{ brand.name }}</a>
-    <span class="rounded-full border border-mustard px-3 py-1 text-xs font-semibold uppercase tracking-wide text-mustard">POS</span>
-    <nav class="flex flex-wrap gap-1" aria-label="Main">
-      @for (link of links(); track link.path) {
-        <a [routerLink]="link.path" routerLinkActive="bg-ember text-white"
-           [routerLinkActiveOptions]="{ exact: true }"
-           class="rounded-lg px-3 py-3">{{ link.label }}</a>
-      }
-    </nav>
-    <app-session-menu class="ml-auto" />
+  <a class="cd-skip-link" href="#main-content">Skip to content</a>
+  <header class="bg-panel px-4 py-3 text-on-panel">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div class="flex items-center gap-2">
+        <a routerLink="/" class="font-display text-2xl font-bold uppercase leading-none text-mustard">{{ brand.name }}</a>
+        <span class="rounded-full border border-mustard px-2.5 py-0.5 text-[0.65rem] font-bold uppercase tracking-[0.14em] text-mustard">POS</span>
+      </div>
+      <nav class="flex flex-wrap items-center gap-1" aria-label="Main">
+        @for (link of links(); track link.path) {
+          <a [routerLink]="link.path" routerLinkActive="bg-ember text-white" ariaCurrentWhenActive="page"
+             class="rounded-xl px-3.5 py-2.5 text-sm font-semibold hover:bg-white/10">{{ link.label }}</a>
+        }
+      </nav>
+      <div class="ml-auto flex items-center gap-2">
+        <app-theme-toggle />
+        <app-session-menu />
+      </div>
+    </div>
   </header>
-  <main class="flex-1"><router-outlet /></main>
+  <main id="main-content" tabindex="-1" class="flex-1 outline-none"><router-outlet /></main>
 </div>

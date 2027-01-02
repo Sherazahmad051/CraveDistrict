@@ -26,11 +26,32 @@ public class OrdersController(IOrderService service, IOrderRepository orders, IC
         catch (ArgumentException e) { return Problem(e.Message, statusCode: 400); }
     }
 
+    /// <summary>Preview the server-calculated totals for a cart. Saves nothing and does not redeem promo codes.</summary>
+    [HttpPost("orders/quote"), EnableRateLimiting("quote")]
+    public async Task<IActionResult> Quote(QuoteOrder request, CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await service.QuoteAsync(request, ct));
+        }
+        catch (ArgumentException e) { return Problem(e.Message, statusCode: 400); }
+    }
+
     [HttpGet("tracking/{number}")]
-    public async Task<IActionResult> Track(string number, string token, CancellationToken ct) =>
-        await orders.FindByNumberAsync(number, ct) is { } o && o.TrackingToken == token
-            ? Ok(new { o.Number, o.Status, o.Subtotal, o.DiscountCode, o.DiscountAmount, o.Total })
-            : NotFound();
+    public async Task<IActionResult> Track(string number, string token, CancellationToken ct)
+    {
+        if (await orders.FindByNumberAsync(number, ct) is not { } o || o.TrackingToken != token) return NotFound();
+        return Ok(new
+        {
+            o.Number, o.Status, o.Type, CreatedAt = AsUtc(o.CreatedAt),
+            o.Subtotal, o.DiscountCode, o.DiscountAmount, o.Tax, o.DeliveryFee, o.Total,
+            Items = o.Items.Select(i => new { i.Name, i.Variant, i.Addons, i.Quantity, i.UnitPrice, i.LineTotal }),
+            StatusHistory = o.History.OrderBy(h => h.At).Select(h => new { Status = h.To, At = AsUtc(h.At) })
+        });
+    }
+
+    /// <summary>Stored timestamps are UTC; SQL Server returns them without a kind, so mark them as UTC for clients.</summary>
+    private static DateTime AsUtc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
     [HttpGet("orders"), Authorize(Roles = "Administrator,Manager,Cashier,Kitchen")]
     public async Task<IActionResult> List(CancellationToken ct, int page = 1) =>

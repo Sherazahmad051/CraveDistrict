@@ -1,20 +1,39 @@
 import { Injectable, effect, signal } from '@angular/core';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
+export type ResolvedTheme = 'light' | 'dark';
 
 const STORAGE_KEY = 'crave-theme';
+const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 /**
- * Persists the user's colour-scheme preference and mirrors it onto
- * <html data-theme="..."> so component styles can opt into future themes.
+ * Persists the visitor's colour-scheme preference, follows the OS setting while the mode is
+ * `system`, and mirrors the resolved theme onto <html data-theme="light|dark">.
  */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
   private readonly modeState = signal<ThemeMode>(this.readMode());
+  private readonly systemDark = signal(this.prefersDark());
+  private readonly resolvedState = signal<ResolvedTheme>('light');
+
   readonly mode = this.modeState.asReadonly();
+  /** The theme actually in effect after resolving `system` against the OS preference. */
+  readonly resolved = this.resolvedState.asReadonly();
 
   constructor() {
-    effect(() => this.apply(this.modeState()));
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const query = window.matchMedia(DARK_QUERY);
+      const onChange = (event: MediaQueryListEvent) => this.systemDark.set(event.matches);
+      if (typeof query.addEventListener === 'function') query.addEventListener('change', onChange);
+      else if (typeof query.addListener === 'function') query.addListener(onChange);
+    }
+    effect(() => {
+      const resolved: ResolvedTheme = this.modeState() === 'system'
+        ? (this.systemDark() ? 'dark' : 'light')
+        : this.modeState() as ResolvedTheme;
+      this.resolvedState.set(resolved);
+      this.apply(resolved);
+    });
   }
 
   setMode(mode: ThemeMode): void {
@@ -26,6 +45,11 @@ export class ThemeService {
     this.setMode(this.resolved() === 'dark' ? 'light' : 'dark');
   }
 
+  private prefersDark(): boolean {
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia(DARK_QUERY).matches;
+  }
+
   private readMode(): ThemeMode {
     try {
       const value = localStorage.getItem(STORAGE_KEY);
@@ -35,15 +59,8 @@ export class ThemeService {
     }
   }
 
-  private resolved(): 'light' | 'dark' {
-    const mode = this.modeState();
-    if (mode !== 'system') return mode;
-    return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-
-  private apply(mode: ThemeMode): void {
+  private apply(resolved: ResolvedTheme): void {
     if (typeof document === 'undefined') return;
-    const resolved = mode === 'system' ? this.resolved() : mode;
     document.documentElement.dataset['theme'] = resolved;
     document.documentElement.style.colorScheme = resolved;
   }

@@ -237,18 +237,28 @@ public class IdentityService(
 
     private async Task RevokeFamilyAsync(Guid familyId, DateTime now, CancellationToken ct)
     {
-        var active = await db.RefreshTokens.Where(t => t.FamilyId == familyId && t.RevokedAt == null).ToListAsync(ct);
-        if (active.Count == 0) return;
-        foreach (var token in active) token.RevokedAt = now;
-        await db.SaveChangesAsync(ct);
+        // Use ExecuteUpdateAsync to avoid concurrency issues with concurrent refresh attempts.
+        // This performs a bulk update directly in the database without loading entities.
+        try
+        {
+            await db.RefreshTokens
+                .Where(t => t.FamilyId == familyId && t.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // If a concurrency exception still occurs (unlikely with ExecuteUpdateAsync),
+            // it's safe to ignore: the tokens are being revoked anyway.
+        }
     }
 
     private async Task RevokeAllForUserAsync(string userId, DateTime now, CancellationToken ct)
     {
-        var active = await db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null).ToListAsync(ct);
-        if (active.Count == 0) return;
-        foreach (var token in active) token.RevokedAt = now;
-        await db.SaveChangesAsync(ct);
+        // Use ExecuteUpdateAsync to avoid concurrency issues.
+        // This performs a bulk update directly in the database without loading entities.
+        await db.RefreshTokens
+            .Where(t => t.UserId == userId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
     }
 
     private static string? Device(string? deviceInfo)

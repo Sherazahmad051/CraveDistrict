@@ -13,9 +13,9 @@ import { AuthService } from '../../../core/auth/auth.service';
   template: `
     @if (auth.isAuthenticated()) {
       <div class="flex flex-wrap items-center gap-2 text-sm">
-        <a routerLink="/account/password" class="rounded-lg px-2 py-2 underline underline-offset-4">Change password</a>
+        <a routerLink="/account/password" class="rounded-lg px-2 py-2 underline underline-offset-4 hover:bg-white/10">Change password</a>
         <button type="button" (click)="auth.logout()"
-                class="rounded-lg border border-current px-3 py-2 font-semibold">Sign out</button>
+                class="rounded-lg border border-current px-3 py-2 font-semibold hover:bg-white/10">Sign out</button>
       </div>
     }
   `,

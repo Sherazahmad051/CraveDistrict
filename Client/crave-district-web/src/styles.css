@@ -1,21 +1,332 @@
 @import "tailwindcss";
 
+/* Self-hosted Latin subsets (downloaded from Google Fonts, OFL licensed). */
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/assets/fonts/barlow-condensed-600-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/assets/fonts/barlow-condensed-700-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/assets/fonts/inter-latin.woff2") format("woff2");
+}
+
+/*
+ * Brand palette (fixed in both themes) + semantic runtime tokens.
+ * Semantic values live on :root / [data-theme="dark"] so every screen flips with the theme.
+ * Contrast (WCAG 2.1): ink/canvas 17.5, ink-muted/canvas 6.8, ink-muted/surface 7.3,
+ * white/ember 4.7, white/ember-strong 6.3, charcoal/mustard 10.5,
+ * focus light: 4.7 on canvas, 5.0 on surface, 3.7 on charcoal; focus dark: 10+ on dark surfaces.
+ */
+:root {
+  color-scheme: light;
+  --cd-canvas: #FFF6E9;
+  --cd-surface: #FFFFFF;
+  --cd-surface-2: #F7ECDD;
+  --cd-panel: #16110F;
+  --cd-on-panel: #FFF6E9;
+  --cd-ink: #16110F;
+  --cd-ink-muted: #5E554F;
+  --cd-line: #E8DCCB;
+  --cd-line-strong: #C9B8A2;
+  --cd-focus: #B45309;
+  --cd-link: #B8281F;
+  --cd-success-ink: #1B6B3A;
+  --cd-success-bg: #E6F4EA;
+  --cd-danger-ink: #B3261E;
+  --cd-danger-bg: #FBE9E7;
+  --cd-danger-fill: #B3261E;
+  --cd-warning-ink: #7A4A00;
+  --cd-warning-bg: #FEF3C7;
+  --cd-info-ink: #1D4ED8;
+  --cd-info-bg: #E0EAFF;
+  --cd-overlay: rgba(22, 17, 15, 0.62);
+  --cd-shadow-1: 0 1px 2px rgba(22, 17, 15, 0.05), 0 10px 28px -16px rgba(22, 17, 15, 0.22);
+  --cd-shadow-2: 0 28px 70px -28px rgba(22, 17, 15, 0.45);
+  --cd-glow-ember: rgba(215, 53, 42, 0.35);
+  --cd-grain: rgba(22, 17, 15, 0.035);
+  --cd-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --cd-dur-fast: 150ms;
+  --cd-dur-med: 320ms;
+  --cd-dur-slow: 640ms;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --cd-canvas: #120E0C;
+  --cd-surface: #1C1714;
+  --cd-surface-2: #26201C;
+  --cd-panel: #221C18;
+  --cd-on-panel: #F8F1E7;
+  --cd-ink: #F8F1E7;
+  --cd-ink-muted: #C4B8AC;
+  --cd-line: #3A322C;
+  --cd-line-strong: #5A4E45;
+  --cd-focus: #F5B82E;
+  --cd-link: #FF8A7A;
+  --cd-success-ink: #86EFAC;
+  --cd-success-bg: #10281B;
+  --cd-danger-ink: #FCA5A5;
+  --cd-danger-bg: #3B1512;
+  --cd-warning-ink: #FCD34D;
+  --cd-warning-bg: #33260A;
+  --cd-info-ink: #93C5FD;
+  --cd-info-bg: #12203F;
+  --cd-overlay: rgba(0, 0, 0, 0.72);
+  --cd-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 30px -18px rgba(0, 0, 0, 0.7);
+  --cd-shadow-2: 0 28px 70px -24px rgba(0, 0, 0, 0.8);
+  --cd-glow-ember: rgba(255, 106, 92, 0.28);
+  --cd-grain: rgba(255, 246, 233, 0.035);
+}
+
 @theme {
   --color-charcoal: #16110F;
   --color-ember: #D7352A;
+  --color-ember-strong: #B8281F;
   --color-mustard: #F5B82E;
+  --color-mustard-strong: #E0A31B;
   --color-cream: #FFF6E9;
   --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-sans: "Inter", system-ui, sans-serif;
 }
 
-body { @apply bg-cream text-charcoal font-sans; }
-h1, h2 { @apply font-display uppercase tracking-wide; }
-:focus-visible { @apply outline-2 outline-offset-2 outline-mustard; }
+@theme inline {
+  --color-canvas: var(--cd-canvas);
+  --color-surface: var(--cd-surface);
+  --color-surface-2: var(--cd-surface-2);
+  --color-panel: var(--cd-panel);
+  --color-on-panel: var(--cd-on-panel);
+  --color-ink: var(--cd-ink);
+  --color-ink-muted: var(--cd-ink-muted);
+  --color-line: var(--cd-line);
+  --color-line-strong: var(--cd-line-strong);
+  --color-focus: var(--cd-focus);
+  --color-link: var(--cd-link);
+  --color-success-ink: var(--cd-success-ink);
+  --color-success-bg: var(--cd-success-bg);
+  --color-danger-ink: var(--cd-danger-ink);
+  --color-danger-bg: var(--cd-danger-bg);
+  --color-danger-fill: var(--cd-danger-fill);
+  --color-warning-ink: var(--cd-warning-ink);
+  --color-warning-bg: var(--cd-warning-bg);
+  --color-info-ink: var(--cd-info-ink);
+  --color-info-bg: var(--cd-info-bg);
+}
 
-/* ThemeService mirrors the user's preference here. The light palette is the
-   default; the dark attribute is the hook for the planned dark token pass. */
-html[data-theme="dark"] { color-scheme: dark; }
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background-color: var(--cd-canvas);
+    color: var(--cd-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2 {
+    font-family: var(--font-display);
+    text-transform: uppercase;
+    letter-spacing: 0.01em;
+    line-height: 1.05;
+  }
+  :focus-visible {
+    outline: 3px solid var(--cd-focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-mustard);
+    color: var(--color-charcoal);
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+  [hidden] {
+    display: none !important;
+  }
+}
+
+@layer components {
+  .cd-card {
+    background-color: var(--cd-surface);
+    border: 1px solid var(--cd-line);
+    border-radius: 1.25rem;
+    box-shadow: var(--cd-shadow-1);
+  }
+  .cd-panel {
+    background-color: var(--cd-panel);
+    color: var(--cd-on-panel);
+  }
+  .cd-input {
+    display: block;
+    width: 100%;
+    min-height: 2.75rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--cd-line-strong);
+    background-color: var(--cd-surface);
+    color: var(--cd-ink);
+    padding: 0.625rem 0.875rem;
+    font-size: 0.95rem;
+    line-height: 1.4;
+    transition: border-color var(--cd-dur-fast) ease;
+  }
+  .cd-input::placeholder {
+    color: var(--cd-ink-muted);
+    opacity: 0.8;
+  }
+  .cd-input:hover:not(:disabled) {
+    border-color: var(--cd-ink-muted);
+  }
+  .cd-input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    background-color: var(--cd-surface-2);
+  }
+  .cd-input[aria-invalid="true"] {
+    border-color: var(--cd-danger-ink);
+    border-width: 2px;
+  }
+  textarea.cd-input {
+    min-height: 6.5rem;
+    resize: vertical;
+  }
+  .cd-label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--cd-ink);
+  }
+  .cd-muted {
+    color: var(--cd-ink-muted);
+  }
+  .cd-link {
+    color: var(--cd-link);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+  }
+  .cd-table-wrap {
+    overflow-x: auto;
+    border-radius: 0.875rem;
+    border: 1px solid var(--cd-line);
+    background-color: var(--cd-surface);
+  }
+  .cd-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+  .cd-table th {
+    text-align: left;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--cd-ink-muted);
+    padding: 0.7rem 0.9rem;
+    border-bottom: 1px solid var(--cd-line);
+    background-color: var(--cd-surface-2);
+    white-space: nowrap;
+  }
+  .cd-table td {
+    padding: 0.8rem 0.9rem;
+    border-bottom: 1px solid var(--cd-line);
+    vertical-align: top;
+  }
+  .cd-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .cd-skeleton {
+    background-color: var(--cd-surface-2);
+    background-image: linear-gradient(90deg, transparent 0%, var(--cd-line) 50%, transparent 100%);
+    background-size: 200% 100%;
+    animation: cd-shimmer 1.4s linear infinite;
+    border-radius: 0.75rem;
+  }
+  .cd-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .cd-section-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+  /* Keyboard-only "Skip to content" link: off-screen until it receives focus. */
+  .cd-skip-link {
+    position: fixed;
+    top: 0.75rem;
+    left: 0.75rem;
+    z-index: 100;
+    transform: translateY(-200%);
+    border-radius: 9999px;
+    background-color: var(--cd-panel);
+    color: var(--cd-on-panel);
+    padding: 0.7rem 1.25rem;
+    font-weight: 600;
+    box-shadow: var(--cd-shadow-2);
+    transition: transform var(--cd-dur-fast) ease;
+  }
+  .cd-skip-link:focus {
+    transform: translateY(0);
+  }
+}
+
+@keyframes cd-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Brand ticker: only scrolls when the visitor allows motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .cd-marquee {
+    animation: cd-marquee 36s linear infinite;
+  }
+}
+@keyframes cd-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* Scroll-story reveal: only hidden/animated when the visitor allows motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .cd-reveal {
+    opacity: 0;
+    transform: translateY(28px);
+    transition:
+      opacity var(--cd-dur-slow) var(--cd-ease-out),
+      transform var(--cd-dur-slow) var(--cd-ease-out);
+    transition-delay: var(--cd-reveal-delay, 0ms);
+    will-change: opacity, transform;
+  }
+  .cd-reveal.cd-reveal-visible {
+    opacity: 1;
+    transform: none;
+    will-change: auto;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -23,5 +334,9 @@ html[data-theme="dark"] { color-scheme: dark; }
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+  }
+  .cd-skeleton {
+    animation: none;
+    background-image: none;
   }
 }

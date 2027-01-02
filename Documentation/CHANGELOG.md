@@ -1,4 +1,92 @@
 # Changelog
+## 2027-01-02 — UI/UX rebuild (areas A–G)
+- **Phase G — final sweep**: keyboard "Skip to content" link (`.cd-skip-link`, revealed on focus)
+  as the first focusable element in all four layouts, each `<main id="main-content" tabindex="-1">`.
+  Staff `Login` rebuilt on `app-field`/`appInput`/`appButton` (labelled email/password with
+  autocomplete, `aria-invalid`, alert rendered only on error, "Signing in..." disabled +
+  `aria-busy` with double-submit guard, `loginErrorText()` mapping 401/429/0/API detail/fallback);
+  `ChangePassword` rebuilt on the same kit with all existing strings and behaviour kept;
+  `Register` and `NotFound` tokenised with `appButton` links. `PrintSlip` toolbar and states
+  themed (Back, 58mm/80mm `aria-pressed` group, Print disabled until loaded, "Loading slip..."
+  status, retryable `app-error-state` "Cannot load this slip", stale-refresh banner) while the
+  paper stays black on white and print CSS hides the toolbar/notices. Removed empty placeholder
+  folders (`shared/pipes`, `.gitkeep`-only feature folders). New `login.spec.ts` (4) and
+  `print-slip.spec.ts` (4); client tests 231 in 40 files. Docs (`UI_UX_BLUEPRINT.md`,
+  `TESTING.md`, `PROJECT_STATUS.md`) reconciled; `verify.ps1` green in 176 s (171 backend tests,
+  231 client tests, zero-warning build).
+- **Phase F — Admin**: removed the raw-palette `ADMIN_FORM_STYLES`; `AdminPage` now provides
+  `message`/`failed`/`busy`/`formVersion` signals with a double-submit-guarded `send()` that
+  resets forms on success and reports server detail (or "Session expired. Sign in again." on
+  401) on failure, plus `warn()` for local validation; new `<app-admin-status>` (`role="status"`
+  for success, `role="alert"` for failure). `Reports` rewritten on semantic tokens with
+  `heading`/`subtitle` inputs and shared by Dashboard and Reports (labelled date range, blank-date
+  alert, summary cards, four bar lists with empty texts, retryable server-detail errors).
+  `AdminOrders` replaces the placeholder with the real `GET /api/v1/orders?page=N` register
+  (search, status chips, Previous/Next paging, next-valid-status actions, confirm-guarded cancel,
+  kitchen/receipt links, busy guard); `PlaceholderPage` deleted; `OrderRow` gains optional
+  `items`. Categories, Products, Customers (now with edit, search and confirm-guarded delete),
+  Inventory, Promo codes (confirm dialog replaces `window.confirm`), Settings and Users (role
+  change, confirm-guarded disable/reset, self-row protection) rebuilt on the shared UI kit with
+  loading skeletons, empty states, error + retry and stale banners. Client tests: 223 in 38
+  files (new `admin-orders`, `admin-users`, `admin-customers`, `admin-discounts`,
+  `admin-products`, `admin-inventory`, `admin-settings`, `admin-categories`, `reports` specs).
+## 2027-01-02 — UI/UX rebuild (areas A–E)
+- **Phase A — design system**: `styles.css` now defines semantic runtime tokens (`canvas`,
+  `surface`, `surface-2`, `panel`, `on-panel`, `ink`, `ink-muted`, `line`, `line-strong`, `focus`,
+  `link`, success/danger/warning/info ink + soft backgrounds) with a full `html[data-theme="dark"]`
+  palette; all pairs contrast-checked (focus ring light `#B45309`, dark `#F5B82E`). Fonts
+  self-hosted in `src/assets/fonts` (Barlow Condensed 600/700, Inter variable; Google Fonts link
+  removed, preload added). No-flash theme bootstrap in `index.html`. New shared UI kit in
+  `src/app/shared/ui`: `appButton`, `appInput`, `app-field`, `app-badge`, `app-page-header`,
+  `app-loading-state`, `app-empty-state`, `app-error-state`, `app-quantity-stepper`,
+  `app-pagination`, `app-theme-toggle`, `app-brand-mark`, `ConfirmService` + `app-confirm-dialog`
+  (focus trap, Escape/backdrop cancel, focus restore). `ThemeService` exposes `resolved`, follows
+  OS changes in `system` mode; toggle shown in all four layout headers.
+- **Phase B — brand & Home**: new flame `app-brand-mark` + favicon; `Home` rewritten as a
+  reduced-motion-safe scroll story (hero, CSS ticker, steps, live categories, live featured dishes,
+  three ways to enjoy, CTA) with loading/error/empty states; `RevealDirective` (`[appReveal]`) uses
+  IntersectionObserver and reveals immediately for reduced motion. `About` rewritten to remove
+  unsupported claims. `CatalogApi` converted to signals with `status`/`error`/`retry`/`hasMore`/
+  `loadMore` (hardcoded category fallback and swallowed error removed; `byId`/`bySlug` kept).
+  `Menu` has skeletons, error+retry and "Load more"; `CategoryNav` uses `aria-current`; product
+  grid uses original gradient monogram tiles. Public layout: cart count badge, footer nav and a
+  sticky mobile cart bar.
+- **Phase C — ordering flow (backend, additive)**: new public `POST /api/v1/orders/quote`
+  (`QuoteOrder` -> `OrderQuote`, rate limit `quote` 30/min/IP, excluded from the `OrdersChanged`
+  broadcast) sharing the exact pricing code with `POST /orders`. `GET /api/v1/tracking/{number}`
+  now also returns `type`, `createdAt`, `tax`, `deliveryFee`, `items` and `statusHistory`, with
+  UTC-marked timestamps. Tests: Application 32 (+2 quote tests), API integration 117 (+2 tests for
+  quote and tracking detail).
+- **Phase C — ordering flow (client)**: `OrderApi.quote()`; mobile-first product page with size and
+  extras cards, quantity stepper, live price, loading/error/not-found states; cart page with
+  touch steppers, per-line totals, clear-cart confirmation, loading/error/empty states; checkout
+  with visible labels and inline validation errors (name, phone, delivery address), server-quote
+  totals breakdown (subtotal, discount, tax, delivery fee, total) that re-quotes on type/promo
+  changes, honest error fallback, busy button state; tracking page with status badge, 5-step
+  timeline (timestamps from history), cancellation banner, items, totals, 15 s auto-refresh while
+  active, missing-link and 404 states. Client tests: 144 in 23 files (new `checkout.spec.ts`,
+  `product-details.spec.ts`, `order-tracking.spec.ts`, `order-status.spec.ts`).
+- **Phase D — POS**: `PosStore` gains `setQuantity`/`changeQuantity` (clamped 1–50), `setTable`,
+  a `failed` flag and lock guards on ticket edits; every real ticket change rotates the
+  Idempotency-Key. `PosTerminal` rewritten with touch cards, extras chips, per-size buttons with
+  accessible labels, F2 search focus, loading/error/empty/no-match states. `PosCart` adds
+  quantity steppers, per-line totals and confirm-guarded Clear ticket. `PosCheckout` adds
+  labelled fields and a live server quote preview (`POST /orders/quote`, 250 ms debounce).
+  `PosPayment` adds live change/short preview, Exact fill, busy guards and honest card-payment
+  wording (records a payment taken on the card machine; never charges a card). `PosBilling` has
+  a sticky ticket panel with status/alert messages; `PosOrders` has search, status filter chips,
+  loading/error/empty/no-match states and one-action-at-a-time guards; `PosDashboard` uses
+  semantic tokens and lists only real shortcuts. Client tests: 171 in 28 files (+5 store tests,
+  new `pos-cart`, `pos-terminal`, `pos-checkout`, `pos-payment`, `pos-orders` specs).
+- **Phase E — Kitchen display**: `OrderBoard` rewritten with a header (Live / Not live badge,
+  Refresh), reconnect notice when SignalR is disconnected, New / Preparing / Ready columns with
+  ticket counts and per-column empty text, loading skeletons, retryable error and stale-board
+  banner, one-at-a-time status updates with server-detail alerts, and an opt-in, persisted
+  new-order chime generated with Web Audio (off by default; never plays for tickets already on
+  the board at first load). `KitchenOrderDetails` rewritten with large ticket text, type/table,
+  elapsed minutes, ember border + danger age pill from 15 minutes, and a single full-width
+  Start preparing / Mark ready action with busy and locked states. New `order-board.spec.ts`
+  (8 tests); client total 179 in 29 files.
 ## 2027-01-02 — Phase 2: session & access security
 - **Schema**: new EF migration `20270102051352_AddRefreshTokens` adds the `RefreshToken` table
   (Id, UserId FK cascade to `AspNetUsers`, unique `TokenHash` 64-char lowercase hex, `FamilyId`,

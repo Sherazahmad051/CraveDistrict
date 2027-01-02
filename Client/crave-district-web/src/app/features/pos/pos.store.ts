@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { APP_CONFIG } from '../../core/configuration/app-config';
 import type { Option, Product } from '../catalog/catalog.models';
 import { OrderApi } from '../orders/order-api';
 import type { PaymentMethod, PosOrderResult } from '../orders/order.models';
@@ -20,26 +21,51 @@ export class PosStore {
   readonly discountCode = signal('');
   readonly busy = signal(false);
   readonly message = signal('');
+  /** True when `message` reports a failed request, so the screen can announce it as an alert. */
+  readonly failed = signal(false);
   readonly lastPaid = signal('');
   readonly locked = computed(() => this.busy() || !!this.order());
 
   private key = crypto.randomUUID();
 
   add(product: Product, variant: Option, addons: Option[]): void {
+    if (this.locked()) return;
     this.lines.update(lines => [...lines, { product, variant, addons, quantity: 1 }]);
-    this.key = crypto.randomUUID();
-    this.message.set('');
+    this.touch();
   }
 
   remove(index: number): void {
+    if (this.locked()) return;
     this.lines.update(lines => lines.filter((_, i) => i !== index));
-    this.key = crypto.randomUUID();
+    this.touch();
+  }
+
+  /** Sets a line's quantity, clamped to 1–50 like the server's line limit. */
+  setQuantity(index: number, quantity: number): void {
+    if (this.locked()) return;
+    const line = this.lines()[index];
+    if (!line || !Number.isFinite(quantity)) return;
+    const next = Math.min(APP_CONFIG.maxLineQuantity, Math.max(1, Math.trunc(quantity)));
+    if (next === line.quantity) return;
+    this.lines.update(lines => lines.map((item, i) => (i === index ? { ...item, quantity: next } : item)));
+    this.touch();
+  }
+
+  changeQuantity(index: number, delta: number): void {
+    const line = this.lines()[index];
+    if (line) this.setQuantity(index, line.quantity + delta);
+  }
+
+  setTable(table: string): void {
+    if (this.locked() || table === this.tableNumber()) return;
+    this.tableNumber.set(table);
+    this.touch();
   }
 
   setDiscount(code: string): void {
-    if (code === this.discountCode()) return;
+    if (this.locked() || code === this.discountCode()) return;
     this.discountCode.set(code);
-    this.key = crypto.randomUUID();
+    this.touch();
   }
 
   create(): void {
@@ -62,6 +88,7 @@ export class PosStore {
         this.order.set(order);
         this.busy.set(false);
         this.message.set('');
+        this.failed.set(false);
       },
       error: error => this.fail(error),
     });
@@ -75,7 +102,9 @@ export class PosStore {
       next: result => {
         this.reset();
         this.lastPaid.set(order.number);
-        this.message.set(`${order.number} paid. Change: Rs. ${result.change}`);
+        this.message.set(method === 'Card'
+          ? `${order.number} recorded as paid by card.`
+          : `${order.number} paid. Change: Rs. ${result.change}`);
       },
       error: error => this.fail(error),
     });
@@ -88,10 +117,19 @@ export class PosStore {
     this.tableNumber.set('');
     this.discountCode.set('');
     this.busy.set(false);
+    this.failed.set(false);
+  }
+
+  /** Any change to the ticket content clears the last message and rotates the Idempotency-Key. */
+  private touch(): void {
+    this.key = crypto.randomUUID();
+    this.message.set('');
+    this.failed.set(false);
   }
 
   private fail(error: HttpErrorResponse): void {
     this.busy.set(false);
+    this.failed.set(true);
     this.message.set(error.status === 401
       ? 'Session expired. Sign in again.'
       : error.error?.detail ?? 'Request failed. Try again.');

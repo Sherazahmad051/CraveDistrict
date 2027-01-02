@@ -3,6 +3,8 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiUrl } from '../../core/configuration/app-config';
 import type {
+  OrderQuote,
+  OrderQuoteRequest,
   PaymentMethod,
   PaymentResult,
   PlaceOrderRequest,
@@ -20,6 +22,11 @@ export class OrderApi {
     return this.http.post<PlacedOrder>(apiUrl('/api/v1/orders'), body, {
       headers: { 'Idempotency-Key': idempotencyKey },
     });
+  }
+
+  /** Authoritative totals preview (tax, delivery fee, promo discount). Saves nothing. */
+  quote(body: OrderQuoteRequest): Observable<OrderQuote> {
+    return this.http.post<OrderQuote>(apiUrl('/api/v1/orders/quote'), body);
   }
 
   placePosOrder(body: PosOrderRequest, idempotencyKey: string): Observable<PosOrderResult> {

@@ -48,7 +48,8 @@ server can call `https://localhost:7100` directly for both `/api/*` and `/hubs/o
 | GET | `/products?category=&search=&page=1&pageSize=24` | Active products. `page` is clamped to 1..10000 and `pageSize` to 1..100. Each item: `{ id, slug, name, description, category, featured, startingPrice, variants: [{ id, name, price }], addons: [{ id, name, price }] }`; variants sorted by price. |
 | GET | `/products/{slug}` | Same product shape; `404` when missing or inactive. |
 | POST | `/orders` | Header `Idempotency-Key` required, 16-64 chars. Body `{ name, phone, type, address?, tableNumber?, lines: [{ productId, variantId, addonIds, quantity }], discountCode? }`; phone `03` + 9 digits; 1-50 lines; quantity 1-50. `discountCode` is optional (max 40 chars, case-insensitive); an unknown/expired/used-up/below-minimum code returns `400` with the validation message (for example `Promo code not found.`) and saves nothing. `200 { number, token, subtotal, discountCode, discountAmount, total }`; `400` for invalid/unavailable item, missing delivery address (`Delivery needs an address.`), unknown type or invalid promo code; `429` above 10 orders/minute/IP. Repeating the key returns the original order and does not validate or redeem the code again. |
-| GET | `/tracking/{number}?token=` | `200 { number, status, subtotal, discountCode, discountAmount, total }`; `404` for wrong number or token. |
+| POST | `/orders/quote` | Public price preview. Body `{ type, lines, discountCode? }` with the same line and `discountCode` rules as `POST /orders` (no customer details). `200 { subtotal, discountCode, discountAmount, tax, deliveryFee, total }` calculated by the same pricing code as order placement (tax on the discounted subtotal; delivery fee only for `Delivery`); `400` for an invalid/unavailable item, unknown type or invalid promo code. Saves no order and does not redeem the code. Rate limit `quote` 30/minute/IP; does not broadcast `OrdersChanged`. |
+| GET | `/tracking/{number}?token=` | `200 { number, status, type, createdAt, subtotal, discountCode, discountAmount, tax, deliveryFee, total, items: [{ name, variant, addons, quantity, unitPrice, lineTotal }], statusHistory: [{ status, at }] }` (`statusHistory` oldest first; the `Pending` step uses `createdAt`; timestamps are UTC `Z`); `404` for wrong number or token. |
 
 ## Staff orders, POS and payments
 | Method | Route | Roles | Notes |
@@ -160,6 +161,6 @@ errors return `400` ProblemDetails.
 ## Planned work (not implemented)
 The `ProductImage`, `ModifierGroup`, `ModifierOption`, `OrderItemModifier` and `KitchenTicket` tables
 are schema-ready but have no endpoints. Planned but not exposed: self-service forgot-password
-(needs SMTP), `orders/quote`, `orders/{id}`, deals, modifiers, applying multiple or stacked
+(needs SMTP), `orders/{id}`, deals, modifiers, applying multiple or stacked
 discounts, split payments/invoices, customer accounts/loyalty/order history, and
 `reports/sales|products`.

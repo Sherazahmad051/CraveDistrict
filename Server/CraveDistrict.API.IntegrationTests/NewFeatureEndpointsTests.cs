@@ -147,6 +147,107 @@ public class NewFeatureEndpointsTests
     }
 
     [Fact]
+    public async Task Quote_returns_server_totals_without_saving_an_order_or_using_the_promo_code()
+    {
+        await using var factory = new ApiFactory();
+        var (product, variant) = await SeedBurgerAsync(factory);
+        await factory.SeedAsync(db => db.Discounts.Add(new Discount { Code = "SAVE10", Type = DiscountType.Percentage, Value = 10 }));
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/v1/orders/quote", new
+        {
+            type = "Delivery",
+            lines = new[] { new { productId = product.Id, variantId = variant.Id, addonIds = Array.Empty<int>(), quantity = 2 } },
+            discountCode = "save10"
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(900, json.RootElement.GetProperty("subtotal").GetDecimal());
+        Assert.Equal("SAVE10", json.RootElement.GetProperty("discountCode").GetString());
+        Assert.Equal(90, json.RootElement.GetProperty("discountAmount").GetDecimal());
+        Assert.Equal(0, json.RootElement.GetProperty("tax").GetDecimal());
+        Assert.Equal(0, json.RootElement.GetProperty("deliveryFee").GetDecimal());
+        Assert.Equal(810, json.RootElement.GetProperty("total").GetDecimal());
+
+        using var bad = await client.PostAsJsonAsync("/api/v1/orders/quote", new
+        {
+            type = "Takeaway",
+            lines = new[] { new { productId = product.Id, variantId = variant.Id, addonIds = Array.Empty<int>(), quantity = 1 } },
+            discountCode = "NOPE"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(0, await db.Orders.CountAsync());
+        Assert.Equal(0, (await db.Discounts.SingleAsync()).TimesUsed);
+    }
+
+    [Fact]
+    public async Task Tracking_returns_items_breakdown_and_status_history()
+    {
+        await using var factory = new ApiFactory();
+        var (product, variant) = await SeedBurgerAsync(factory);
+        using var client = factory.CreateClient();
+
+        using var request = PlaceOrderRequest("integration-tracking-0001", product.Id, variant.Id, null);
+        var placed = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, placed.StatusCode);
+        using var placedJson = JsonDocument.Parse(await placed.Content.ReadAsStringAsync());
+        var number = placedJson.RootElement.GetProperty("number").GetString()!;
+        var token = placedJson.RootElement.GetProperty("token").GetString()!;
+
+        // Staff confirms the order so the tracking page has a status-history entry to show.
+        using var staff = factory.CreateClient();
+        staff.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+            "Bearer", StaffToken("Administrator"));
+        var moved = await staff.PostAsync($"/api/v1/orders/{number}/status/Confirmed", JsonContent.Create(new { }));
+        Assert.Equal(HttpStatusCode.NoContent, moved.StatusCode);
+
+        using var tracking = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/tracking/{number}?token={token}"));
+        var root = tracking.RootElement;
+        Assert.Equal("Confirmed", root.GetProperty("status").GetString());
+        Assert.Equal("Takeaway", root.GetProperty("type").GetString());
+        Assert.True(root.TryGetProperty("createdAt", out _));
+        Assert.Equal(900, root.GetProperty("subtotal").GetDecimal());
+        Assert.Equal(900, root.GetProperty("total").GetDecimal());
+
+        var item = root.GetProperty("items").EnumerateArray().Single();
+        Assert.Equal("Zinger Burger", item.GetProperty("name").GetString());
+        Assert.Equal("Regular", item.GetProperty("variant").GetString());
+        Assert.Equal(2, item.GetProperty("quantity").GetInt32());
+        Assert.Equal(450, item.GetProperty("unitPrice").GetDecimal());
+        Assert.Equal(900, item.GetProperty("lineTotal").GetDecimal());
+
+        var history = root.GetProperty("statusHistory").EnumerateArray().Single();
+        Assert.Equal("Confirmed", history.GetProperty("status").GetString());
+        Assert.True(history.TryGetProperty("at", out _));
+
+        // A wrong token still gets a 404 and never leaks order details.
+        var wrong = await client.GetAsync($"/api/v1/tracking/{number}?token=wrong");
+        Assert.Equal(HttpStatusCode.NotFound, wrong.StatusCode);
+    }
+
+    private static string StaffToken(params string[] roles)
+    {
+        var claims = new List<System.Security.Claims.Claim> { new("sub", "integration-test-user") };
+        claims.AddRange(roles.Select(role => new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, role)));
+        var key = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(
+            System.Text.Encoding.UTF8.GetBytes(ApiFactory.JwtKey));
+        return new Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler().CreateToken(
+            new Microsoft.IdentityModel.Tokens.SecurityTokenDescriptor
+            {
+                Subject = new System.Security.Claims.ClaimsIdentity(claims),
+                Issuer = "crave-district",
+                Audience = "crave-district",
+                Expires = DateTime.UtcNow.AddMinutes(5),
+                SigningCredentials = new Microsoft.IdentityModel.Tokens.SigningCredentials(
+                    key, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256),
+            });
+    }
+
+    [Fact]
     public async Task Order_with_an_unknown_promo_code_is_rejected()
     {
         await using var factory = new ApiFactory();

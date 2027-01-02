@@ -1,6 +1,6 @@
 # Testing and production readiness
 
-Last updated: 2027-01-02 (Phase 2 — session & access security).
+Last updated: 2027-01-02 (UI/UX rebuild areas A–G applied and verified; includes Phase 2 session & access security and Phase C order quote/tracking additions).
 
 ## Automated
 
@@ -43,11 +43,11 @@ npm run build
 | Test project | Tests | Covers |
 |---|---:|---|
 | `Server/CraveDistrict.Domain.Tests` | 14 | Order status transitions/history, discount snapshot/total recalculation and discount guards (blank code, over-subtotal, applied twice), payments and change, starting price, stock in/out/adjustment and negative-stock guard |
-| `Server/CraveDistrict.Application.Tests` | 30 | `OrderService` pricing/delivery/idempotency/validation plus promo codes (percentage before tax, fixed amount keeping delivery fee, invalid/usage-limit rejection without saving, idempotent retry counting once), `PosService` counter rules/payment/discount code, `ProductService` mapping and lookup, `SettingsService` defaults/update/validation, `CustomerService` CRUD/search, `DiscountService` CRUD/validation rules, `BillingService` bill mapping with discount |
+| `Server/CraveDistrict.Application.Tests` | 32 | `OrderService` pricing/delivery/idempotency/validation plus promo codes (percentage before tax, fixed amount keeping delivery fee, invalid/usage-limit rejection without saving, idempotent retry counting once), order quote (`QuoteAsync` matches placement pricing, saves nothing and never redeems the code), `PosService` counter rules/payment/discount code, `ProductService` mapping and lookup, `SettingsService` defaults/update/validation, `CustomerService` CRUD/search, `DiscountService` CRUD/validation rules, `BillingService` bill mapping with discount |
 | `Server/CraveDistrict.Infrastructure.Tests` | 8 | `ReportQuery` totals/exclusions/empty day, `DateTimeService`, every planned entity mapped to its table (now including `RefreshToken`), `RefreshTokenCodec` (64-byte random token, 86-char base64url, SHA-256 lowercase hex, hash round-trip and uniqueness) |
-| `Server/CraveDistrict.API.IntegrationTests` | 115 | 13 feature tests (public catalogue, settings defaults, discount validation, order with promo priced on the server and usage counted once on retry, unknown promo code rejected, admin/auth challenges for customers/discounts/billing, CORS preflight, tracking 404) plus 89 baseline access-control/validation cases in `AuthAccessTests.cs` (anonymous `401` on staff routes incl. the new admin reset-password/role/change-password routes, garbage bearer `401`, wrong-role `403` for role/route combinations, allowed-role `200`/`404`, unknown/malformed login `400`, order `Idempotency-Key`/body validation `400` with no order saved, POS key/body/counter-rule `400` with detail strings, malformed payment body `400`, unknown status name `400`, malformed promo validation `400`) plus 13 Phase 2 session tests in `SessionAuthTests.cs` (login sets `{ accessToken }` + HttpOnly/Secure/SameSite=None/Path cookie; refresh rotates the cookie and rejects replay + revokes the family; logout revokes and is idempotent; change-password revokes other sessions, rejects a wrong current password with `Current password is incorrect.` and validates the password policy; admin reset-password and role change revoke sessions, block self role change and unknown roles; disable/enable blocks login and old tokens; stale `stamp` returns `401` with `The session is no longer valid. Sign in again.`) |
+| `Server/CraveDistrict.API.IntegrationTests` | 117 | 15 feature tests (public catalogue, settings defaults, discount validation, order with promo priced on the server and usage counted once on retry, unknown promo code rejected, admin/auth challenges for customers/discounts/billing, CORS preflight, tracking 404, plus the Phase C `POST /api/v1/orders/quote` preview and the expanded tracking payload with type/totals/items/status history) plus 89 baseline access-control/validation cases in `AuthAccessTests.cs` (anonymous `401` on staff routes incl. the new admin reset-password/role/change-password routes, garbage bearer `401`, wrong-role `403` for role/route combinations, allowed-role `200`/`404`, unknown/malformed login `400`, order `Idempotency-Key`/body validation `400` with no order saved, POS key/body/counter-rule `400` with detail strings, malformed payment body `400`, unknown status name `400`, malformed promo validation `400`) plus 13 Phase 2 session tests in `SessionAuthTests.cs` (login sets `{ accessToken }` + HttpOnly/Secure/SameSite=None/Path cookie; refresh rotates the cookie and rejects replay + revokes the family; logout revokes and is idempotent; change-password revokes other sessions, rejects a wrong current password with `Current password is incorrect.` and validates the password policy; admin reset-password and role change revoke sessions, block self role change and unknown roles; disable/enable blocks login and old tokens; stale `stamp` returns `401` with `The session is no longer valid. Sign in again.`) |
 
-Total: **167 backend tests**. The integration tests use `WebApplicationFactory` with an in-memory
+Total: **171 backend tests** (167 at Phase 2 + 2 quote + 2 tracking detail). The integration tests use `WebApplicationFactory` with an in-memory
 database (no SQL Server and no seeding) and run in the `Testing` environment; `ApiFactory` ignores
 `InMemoryEventId.TransactionIgnoredWarning` for the transaction in role changes. `ApiFactory.JwtKey`
 is a test-only HS256 key; `AuthAccessTests` mints stamp-less tokens with `JsonWebTokenHandler` and a
@@ -70,19 +70,49 @@ build and lazy chunks are unaffected. Dev dependencies: `vitest` 5.1.2, `happy-d
 | `core/auth/auth.service.spec.ts` | 20 | Login stores the token; restore silent without cookie / exchanges cookie / keeps in-memory session / stays quiet when offline; single-flight refresh shared by concurrent callers; transient refresh keeps the session; logout clears + revokes + area login + swallows network errors; change-password posts with bearer and clears on success, stays quiet on validation error; `handleSessionExpired` notifies/redirects once and does nothing for guests; `loginUrlFor`; proactive timer fires before expiry, refreshes halfway for short tokens, ends session on 401, retries in 30 s on transient failure; logout stops the timer |
 | `core/interceptors/auth.interceptor.spec.ts` | 9 | Bearer only on API requests (not auth endpoints/foreign URLs); guest 401 not refreshed/toasted; concurrent 401s share one refresh and retry with the new token; refresh 401 ends the session with one notice; retried 401 ends the session; transient refresh failure keeps session and surfaces the original 401; 403 does not clear; 5xx/network toasts; failed login stays inline with no toast/navigation |
 | `core/guards/guards.spec.ts` | 12 | `adminGuard`/`kitchenGuard`/`staffGuard` redirects, `roleGuard` for Administrator/Manager/Cashier/Kitchen, `permissionGuard` redirect target, permission map |
-| `features/authentication/change-password/change-password.spec.ts` | 6 | Mismatched confirmation and required fields rejected before the API call; server detail shown inline and stays on page; generic fallback; disabled while saving then success toast + `/pos/login`; kitchen-only staff sent to `/kitchen/login` |
-| `features/storefront/cart/cart.store.spec.ts` | 12 | Merge of identical lines, quantity clamp, removal, subtotal/count, persistence, stale or corrupt `localStorage` handling |
-| `features/pos/pos.store.spec.ts` | 11 | Idempotency-key rotation on ticket/promo change, retry reuses the key, reset clears promo and key, error messages keep the ticket, payment flow |
-| `features/orders/order.store.spec.ts` | 6 | Same payload reuses the key, changed payload rotates it, errors keep the cart |
-| `features/billing/receipts/receipt-slip.spec.ts` | 7 | Receipt rendering incl. discount row and totals |
+| `core/services/theme.service.spec.ts` | 4 | Light default with `data-theme` marked even when the OS prefers dark; toggling persists `crave-theme`; saved dark preference restored; `system` mode follows and reacts to OS changes |
+| `shared/directives/reveal.directive.spec.ts` | 3 | Reveals immediately for reduced motion or when `IntersectionObserver` is missing; waits for intersection, reveals once and disconnects |
+| `shared/ui/inputs/field.spec.ts` | 2 | `app-field` wires label/`for` and hint, replaces the hint with the error; shared button and badge classes |
+| `shared/ui/modals/confirm-dialog.spec.ts` | 4 | Nothing rendered until requested; confirm resolves `true`; cancel and Escape resolve `false`; a new request cancels the pending one |
+| `shared/ui/quantity-stepper/quantity-stepper.spec.ts` | 3 | Emits one step up/down inside bounds; disables at each bound; disables both when disabled |
 | `shared/ui/session-menu/session-menu.spec.ts` | 2 | Renders nothing for guests; shows Change password + Sign out for a signed-in session |
-| `shared/validators/phone.validator.spec.ts` | 3 | Phone validator acceptance/rejection |
+| `shared/validators/phone.validator.spec.ts` | 3 | Phone validator acceptance/rejection; empty values left to `required` |
+| `features/catalog/catalog-api.spec.ts` | 4 | Loads categories + first product page with string ids and no fallback data; failure keeps the list empty and recovers on retry; `loadMore` appends and stops on a short page; a failed `loadMore` keeps existing products and can retry |
+| `features/storefront/home/home.spec.ts` | 6 | Brand hero, live categories and dishes; featured fallback to the first dishes; loading skeletons; error + retry; empty menu state; copy only describes real capabilities |
+| `features/storefront/cart/cart.store.spec.ts` | 12 | Merge of identical lines, quantity clamp, removal, subtotal/count, persistence, stale or corrupt `localStorage` handling |
+| `features/storefront/product-details/product-details.spec.ts` | 5 | Dish, options and running price with quantity/extras; adds the chosen variant/extras/quantity and opens the cart; loading; retryable catalogue error; not-on-the-menu state |
+| `features/storefront/checkout/checkout.spec.ts` | 6 | Server quote totals; inline field errors block an incomplete order; Delivery requires an address and re-quotes; places the order and disables the button while sending; promo apply shows the discount and re-quotes; quote skeleton and failed-preview fallback that still allows ordering |
+| `features/storefront/order-tracking/order-tracking.spec.ts` | 4 | Status timeline, items and server totals; cancelled banner with cancellation time; missing/incomplete link explained without an API call; dedicated not-found state |
+| `features/orders/order-status.spec.ts` | 4 | Maps the kitchen sequence to tracking steps; only Completed/Cancelled are inactive; a distinct contrast-checked badge tone per status; labels both website and POS order types |
+| `features/orders/order.store.spec.ts` | 6 | Same payload reuses the key, changed payload rotates it, errors keep the cart |
+| `features/authentication/login/login.spec.ts` | 4 | Labelled fields, pending button ("Signing in...", disabled, `aria-busy`, second submit ignored) and default `/pos/billing`; `next` input honoured; 401 message, button unlocked and `aria-invalid`; mappings for 0/429/detail/fallback |
+| `features/authentication/change-password/change-password.spec.ts` | 6 | Mismatched confirmation and required fields rejected before the API call; server detail shown inline and stays on page; generic fallback; disabled while saving then success toast + `/pos/login`; kitchen-only staff sent to `/kitchen/login` |
+| `features/pos/pos.store.spec.ts` | 16 | Idempotency-key rotation on ticket/promo change, retry reuses the key, reset clears promo and key, error messages keep the ticket, quantity/table edits, lock and failed guards, payment flow |
+| `features/pos/terminal/pos-terminal.spec.ts` | 5 | Adds the chosen size with ticked extras and clears extras; name filter + Clear search; loading skeleton and retryable catalogue error; empty menu message; F2 focuses search |
+| `features/pos/cart/pos-cart.spec.ts` | 3 | Empty ticket prompt; lines with extras, line total and stepper; Remove and disabled editing while the ticket is locked |
+| `features/pos/checkout/pos-checkout.spec.ts` | 4 | Skeleton then server-calculated totals; re-quotes with DineIn on table entry (debounced); one debounced quote for a typed promo with discount or server reason; Create order disabled when empty and busy label while saving |
+| `features/pos/payment/pos-payment.spec.ts` | 4 | Amount due, order number and discount summary; cash accepted only when it covers the total with change preview; Exact fill and honest card-payment recording label; all actions disabled and second tap ignored while saving |
+| `features/pos/order-history/pos-orders.spec.ts` | 6 | Loading skeletons then orders with status/payment/type/discount; status + number filters and Clear; empty state; retryable error; Confirm with busy guard and reload; exact cash payment and server detail on failure |
 | `features/kitchen/preparation-status/preparation-status.spec.ts` | 3 | Kitchen status labels and helpers |
+| `features/kitchen/order-board/order-board.spec.ts` | 8 | Columns with counts and per-column empty text; skeletons; retryable load error; Confirm transitions to Preparing; stale banner + server detail; opt-in persisted sound toggle; SignalR `OrdersChanged` reload; unsubscribe on destroy |
+| `features/billing/receipts/receipt-slip.spec.ts` | 7 | Receipt rendering incl. discount row and totals |
+| `features/billing/printing/print-slip.spec.ts` | 4 | Loading status with Print disabled then the receipt slip; 58mm/80mm pressed-state width toggle and Print; KOT variant; retryable error + retry and Back |
+| `features/reports/reports.spec.ts` | 4 | Requests today in Pakistan time then shows summary cards, charts and empty-chart notes; `heading` input shared by Dashboard/Reports; reloads a new or the same range and rejects a half-filled range; server reason on failure + retry |
+| `features/admin/categories/admin-categories.spec.ts` | 3 | Lists categories with slugs; adds a category, ignores blank input ("Adding..." while busy) and reloads; empty and retryable error states |
+| `features/admin/products/admin-products.spec.ts` | 5 | Lists products with category, prices and badges; empty and retryable error states; adds a product, posts typed values and clears the form; loads a product for edit, saves with PUT and cancels; quick-adds a category and reloads categories |
+| `features/admin/orders/admin-orders.spec.ts` | 8 | Skeletons then orders with items, discount, status and payment; status/number filters and Clear; empty state; retryable error; Previous/Next paging 20 at a time; Confirm with one-at-a-time guard, reload and new status; cancel behind confirmation (dismiss does nothing); server detail alert and row unlocked on failure |
+| `features/admin/customers/admin-customers.spec.ts` | 6 | Lists customers with linked accounts, search and Clear; empty state; adds a customer, clears the form, duplicate-phone detail as alert; edits keeping the linked account and can cancel; deletes only after confirmation; retryable error |
+| `features/admin/discounts/admin-discounts.spec.ts` | 5 | Lists promo codes with discount, minimum, usage and validity; empty and retryable error; adds with the expected body and shows server detail; loads a row for editing, PUT with code, cancel; delete through the shared confirm dialog rather than `window.confirm` |
+| `features/admin/inventory/admin-inventory.spec.ts` | 4 | Stock cards with Low stock badge, recent movements and empty-history text; empty and retryable error; adds an item defaulting blank low-stock to zero; local movement validation then posts type/quantity/reason |
+| `features/admin/settings/admin-settings.spec.ts` | 2 | Loads stored settings into labelled fields and saves edits; server reason on failed save and retry for a failed load |
+| `features/admin/users/admin-users.spec.ts` | 7 | Lists accounts, hides the role picker for yourself and blocks self-disable; changes a role only after confirmation and reports it; warns when the role is unchanged; confirms Disable and posts the new active state; resets a password only with a value + confirmation then closes; adds a user, clears the form and shows server errors; administrator-only error state |
 
-Total: **99 client tests in 12 files** (~5.4 s for `npm run test:ci`). Coverage from
-`npm run test:coverage` after Phase 2 (v8, `src/app/**/*.ts`, specs/config/environments excluded):
-statements 48.52% (527/1086), branches 65.35% (249/381), functions 36.02% (125/347), lines 43.65%
-(351/804); the Phase 1 baseline was 35.67% / 48.62% / 25.49% / 29.2%. Reports are written to
+Total: **231 client tests in 40 spec files** (~9–10 s test run; `npm run test:ci` ~25 s incl. build).
+Areas A–G added 28 spec files (132 tests) on top of the Phase 2 baseline of 99 tests in 12 files.
+Coverage was measured after Phase 2 with `npm run test:coverage` (v8, `src/app/**/*.ts`,
+specs/config/environments excluded): statements 48.52% (527/1086), branches 65.35% (249/381),
+functions 36.02% (125/347), lines 43.65% (351/804); the Phase 1 baseline was 35.67% / 48.62% /
+25.49% / 29.2%. It was not re-measured after the rebuild. Reports are written to
 `Client/crave-district-web/coverage/` (gitignored). Coverage is reported, not gated yet.
 
 ### CI
@@ -236,7 +266,8 @@ defects found.**
 **Known behaviour noted during QA (not defects; mapped to later phases)**
 - Page refresh signs staff out (in-memory JWT, no refresh tokens) — Phase 2. *(Resolved in Phase 2:
   sessions are restored from the HttpOnly refresh cookie; see "Phase 2 browser QA" below.)*
-- `/admin/orders` is still a placeholder screen — Phase 6.
+- `/admin/orders` is still a placeholder screen — Phase 6. *(Resolved in UI/UX area F:
+  `/admin/orders` is now a real paged order register; see `UI_UX_BLUEPRINT.md` §7.5.)*
 - The SignalR access token appears in the hub URL query string (by design for WebSockets; server
   log redaction is planned) — Phase 3.
 - The kitchen board briefly shows `Not live: press Refresh` until the hub handshake completes, then
@@ -435,8 +466,8 @@ Frontend checklist (after `start.ps1`, API + `ng serve` running):
   abuse cases. The refresh/logout/change-password `auth` limit (30/min/IP) and login limit (5/min/IP)
   are shared per IP and reset on API restart; consider a distributed store for multi-instance
   hosting.
-- Self-service forgot-password (needs SMTP) and admin role-change UI (Phase 6); expired/revoked
-  `RefreshToken` rows are kept forever (add a cleanup job).
+- Self-service forgot-password (needs SMTP); expired/revoked `RefreshToken` rows are kept forever
+  (add a cleanup job).
 - Refunds and cancellation of paid orders (not implemented).
 - Discount redemption concurrency: `Discount.TimesUsed` is a plain increment after the order is
   saved, so two distinct simultaneous orders can redeem the last use of a limited code. Sequential
@@ -448,7 +479,10 @@ Frontend checklist (after `start.ps1`, API + `ng serve` running):
   missing connection string) is planned for Phase 3.
 - Real SQL Server integration tests and browser E2E tests: backend integration tests still use
   in-memory EF (real SQL integration harness is planned in Phase 3), and there is no
-  Playwright/axe/visual suite yet (Phase 14). Angular unit tests now cover 99 tests in 12 spec files
-  (coverage statements 48.52%, branches 65.35%, functions 36.02%, lines 43.65%); signed-in QA
-  covered Admin Discounts/POS promo/role redirects (Phase 1) and the full session/password
-  lifecycle (Phase 2); remaining client test depth grows with each phase.
+  Playwright/axe/visual suite yet (Phase 14). Angular unit tests now cover 231 tests in 40 spec
+  files (Phase 2 coverage, not re-measured: statements 48.52%, branches 65.35%, functions 36.02%,
+  lines 43.65%); signed-in QA covered Admin Discounts/POS promo/role redirects (Phase 1) and the
+  full session/password lifecycle (Phase 2). The UI/UX rebuild (areas A–G) was verified by these
+  component tests, production builds and `verify.ps1`, but not by an interactive browser pass
+  against a running API (none was available on this machine): the rebuilt screens still need a
+  manual browser walkthrough in both themes and at 360px / 768px / 1280px.

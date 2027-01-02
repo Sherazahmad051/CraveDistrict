@@ -161,6 +161,53 @@ public class OrderServiceTests
     }
 
     [Fact]
+    public async Task Quote_applies_the_same_pricing_as_an_order_without_saving_or_redeeming()
+    {
+        var repository = new FakeOrderRepository();
+        var discounts = Discounts(new Discount { Code = "SAVE10", Type = DiscountType.Percentage, Value = 10, UsageLimit = 5 });
+        var service = Create(taxRate: 0.1m, deliveryFee: 150, repository, discounts);
+        var request = new QuoteOrder(OrderType.Delivery, [new OrderLine(1, 11, [100], 2)], " save10 ");
+
+        var quote = await service.QuoteAsync(request, default);
+        var order = await service.PlaceAsync(
+            new PlaceOrder("Ali", "03001234567", OrderType.Delivery, "Street 1", null, [new OrderLine(1, 11, [100], 2)], " save10 "),
+            "idempotency-key-0011", default);
+
+        Assert.Equal(1260, quote.Subtotal);
+        Assert.Equal("SAVE10", quote.DiscountCode);
+        Assert.Equal(126, quote.DiscountAmount);
+        Assert.Equal(113.4m, quote.Tax);
+        Assert.Equal(150, quote.DeliveryFee);
+        Assert.Equal(1397.4m, quote.Total); // 1260 - 126 + 113.40 + 150
+        Assert.Equal(order.Subtotal, quote.Subtotal);
+        Assert.Equal(order.DiscountAmount, quote.DiscountAmount);
+        Assert.Equal(order.Tax, quote.Tax);
+        Assert.Equal(order.DeliveryFee, quote.DeliveryFee);
+        Assert.Equal(order.Total, quote.Total);
+        // Quoting never saves an order or consumes the promo code.
+        Assert.Single(repository.Orders);
+        Assert.Equal(1, Assert.Single(discounts.Items).TimesUsed);
+    }
+
+    [Fact]
+    public async Task Takeaway_quote_has_no_delivery_fee_and_rejects_unknown_promo_codes()
+    {
+        var service = Create(taxRate: 0, deliveryFee: 150);
+
+        var quote = await service.QuoteAsync(new QuoteOrder(OrderType.Takeaway, [new OrderLine(1, 10, [], 1)]), default);
+        Assert.Equal(450, quote.Subtotal);
+        Assert.Equal(0, quote.DeliveryFee);
+        Assert.Equal(0, quote.DiscountAmount);
+        Assert.Equal(450, quote.Total);
+        Assert.Null(quote.DiscountCode);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.QuoteAsync(new QuoteOrder(OrderType.Takeaway, [new OrderLine(1, 10, [], 1)], "NOPE"), default));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.QuoteAsync(new QuoteOrder(OrderType.Takeaway, [new OrderLine(1, 10, [], 0)]), default));
+    }
+
+    [Fact]
     public async Task Repeating_the_idempotency_key_counts_a_discount_only_once()
     {
         var repository = new FakeOrderRepository();

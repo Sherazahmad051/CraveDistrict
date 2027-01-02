@@ -136,9 +136,11 @@ All original URLs are preserved: `/`, `/menu`, `/menu/:category`, `/product/:slu
 `/checkout`, `/track/:orderNumber`, `/pos/login|billing|orders`, `/kitchen/login|orders`,
 `/admin/login|products|categories|dashboard|reports|orders|customers|discounts|inventory|users|settings`,
 and `/print/:kind/:number`. `/about`, `/pos/dashboard`, `/admin/discounts` and the Phase 2
-self-service `/account/password` screen were added; admin Orders remains a titled placeholder page,
-admin Customers, Discounts and Settings are wired to the API, and `/admin/categories` is its own
-category screen. `src/environments/environment*.ts` bind `apiBaseUrl`/`hubBaseUrl` to
+self-service `/account/password` screen were added. The UI/UX rebuild (areas A–G) rebuilt every
+screen on the shared design system; there are no placeholder screens left. Admin Orders is a real
+register backed by `GET /api/v1/orders?page=N`, admin Users supports role change and password
+reset, and Customers, Discounts, Inventory, Settings, Products, Categories, Reports and Dashboard
+are all wired to the API. `src/environments/environment*.ts` bind `apiBaseUrl`/`hubBaseUrl` to
 `https://localhost:7100`; the API allows `http://localhost:4200` through CORS for direct XHR and
 SignalR calls (credentials included for the refresh cookie).
 Area layouts replace the single shell; every layout header shows the session menu (`Change password`

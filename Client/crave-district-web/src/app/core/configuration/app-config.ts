@@ -13,6 +13,7 @@ export const APP_CONFIG = {
   catalogPageSize: 100,
   maxTableLength: 10,
   kitchenClockTickMs: 30_000,
+  trackingRefreshMs: 15_000,
 } as const;
 
 const trimTrailingSlash = (value: string): string => value.replace(/\/+$/, '');
