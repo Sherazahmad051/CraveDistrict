@@ -92,8 +92,19 @@ later phases add specs; it is reported, not gated, in Phase 1.
   uploads `dist/` as the `crave-district-web-dist` artifact (7-day retention).
 
 The workflow YAML parsed cleanly with `js-yaml` (`npx --yes js-yaml .github/workflows/ci.yml`, exit
-0). **Not yet observed running on GitHub Actions**: the first run is triggered by the push carrying
-this phase, so the two jobs must be confirmed green on GitHub before CI is considered proven.
+0).
+
+**First GitHub Actions run** (`53129847185`, on `fb6b77b`): the **Frontend (Angular 22)** job passed
+all steps (install, unit tests, production build, artifact upload). The **Backend (.NET 10)** job
+passed checkout, tool restore, build `-warnaserror`, tests and NuGet audit, then **failed at the EF
+pending-model check**: unlike a developer machine, GitHub runners have no `Jwt:Key` user-secret, and
+`dotnet ef` starts the API's `Program.cs` design-time host which requires `Jwt:Key` (reproduced
+locally with an empty `APPDATA`: `Missing setting 'Jwt:Key'`; with a dummy `Jwt__Key` the check
+passes). Fixed in the workflow by giving **only that step** throwaway `Jwt__Key` and
+`ConnectionStrings__Default` environment values (`has-pending-model-changes` never opens a
+database); the action versions were also bumped off the deprecated Node 20 runtime
+(`checkout@v7`, `setup-dotnet@v6`, `setup-node@v7`, `upload-artifact@v7`). The confirming run is
+triggered by the follow-up push; record its result here once it finishes.
 
 ## Live checks
 - Start the API (`.\start.ps1` or `dotnet run --project CraveDistrict.API --launch-profile https`

@@ -158,8 +158,11 @@ signed-in screens are checked in a real browser.
   (0 warnings/0 errors), backend tests, NuGet vulnerability audit (8 projects clean),
   `has-pending-model-changes` clean, frontend tests, production build (zero warnings).
 - `.github/workflows/ci.yml` added: `backend` (.NET 10.0.x) and `frontend` (Node 26) jobs; YAML parsed
-  with `js-yaml`. **First run on GitHub Actions has not been observed yet** — the push that carries
-  this phase triggers it; confirm the two jobs before treating CI as proven.
+  with `js-yaml`. First run (`53129847185`): frontend job passed; backend job passed build, tests and
+  audit but failed the EF pending-model check because GitHub runners have no `Jwt:Key` user-secret
+  for the EF design-time host. Fixed with step-only throwaway `Jwt__Key`/`ConnectionStrings__Default`
+  env values and current action majors (`checkout@v7`, `setup-dotnet@6`, `setup-node@7`,
+  `upload-artifact@7`); confirming run follows the next push (recorded in `TESTING.md`).
 - Signed-in browser QA (throwaway QA staff accounts created via the API and deleted afterwards;
   API run from the CLI in Development): Admin Discounts create/list/edit/delete/validation, POS
   invalid + valid promo, cash payment, history discount tag, receipt discount row, role redirects
@@ -793,7 +796,7 @@ the final sign-off as pending:
 
 | Phase | Status | Completed on | Evidence / notes |
 |---|---|---|---|
-| 1. Quality gates, unit tests & CI baseline | Done | 2027-01-01 | 62 client tests (8 spec files), 142 backend tests (API integration 93), `verify.ps1` green, `ci.yml` added (YAML valid; GitHub run pending observation), signed-in QA passed and QA rows removed — see `TESTING.md` |
+| 1. Quality gates, unit tests & CI baseline | Done | 2027-01-01 | 62 client tests (8 spec files), 142 backend tests (API integration 93), `verify.ps1` green, `ci.yml` added (first run: frontend passed; backend EF step missing runner user-secret fixed, confirming run on next push), signed-in QA passed and QA rows removed — see `TESTING.md` |
 | 2. Session & access security | Planned | — | — |
 | 3. Data integrity, concurrency & privacy | Planned | — | — |
 | 4. Catalogue & admin completeness | Planned | — | — |

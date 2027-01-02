@@ -225,7 +225,12 @@ references EF Core, ASP.NET Core or Infrastructure.
   pending-model check) and `frontend` (Node 26 with npm cache: `npm ci`, `npm run test:ci`,
   `npm run build`, uploads `dist/` as `crave-district-web-dist`). Triggers: pushes to `master`,
   pull requests, manual dispatch; `contents: read`, concurrency cancel-in-progress. YAML validated
-  with `js-yaml`; the first GitHub Actions run was still pending observation at the time of writing.
+  with `js-yaml`. Actions used: `checkout@v7`, `setup-dotnet@v6`, `setup-node@v7`,
+  `upload-artifact@v7`. The EF pending-model step supplies throwaway `Jwt__Key` /
+  `ConnectionStrings__Default` environment values because runners have no user-secrets and the EF
+  design-time host executes `Program.cs` (which reads `Jwt:Key`); `has-pending-model-changes` does
+  not connect to a database. The first run's frontend job passed; its backend job failed only on
+  that missing setting, which the workflow now provides.
 
 ## Packages
 - All NuGet versions are declared once in `Server/Directory.Packages.props`; ASP.NET Core, EF Core and

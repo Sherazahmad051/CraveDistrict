@@ -16,8 +16,12 @@ Last verified: 2027-01-01 (Phase 1 — quality gates, unit tests & CI baseline).
   `npm run test:coverage` (v8) baseline: statements 35.67% (325/911), branches 48.62% (141/290),
   functions 25.49% (77/302), lines 29.2% (198/678); reports in `coverage/` (gitignored).
 - `.github/workflows/ci.yml`: backend (.NET 10.0.x) and frontend (Node 26) jobs matching
-  `verify.ps1`; YAML validated with `js-yaml` (exit 0). **First GitHub Actions run not yet
-  observed** — the push carrying Phase 1 triggers it; confirm both jobs on GitHub.
+  `verify.ps1`; YAML validated with `js-yaml` (exit 0). First GitHub Actions run `53129847185`
+  (on `fb6b77b`): **frontend job passed**; backend job passed build/tests/audit but failed the EF
+  pending-model step, because GitHub runners have no `Jwt:Key` user-secret for the EF design-time
+  host. Fixed in the workflow with step-only throwaway `Jwt__Key`/`ConnectionStrings__Default` env
+  values and current action majors (`checkout@v7`, `setup-dotnet@v6`, `setup-node@v7`,
+  `upload-artifact@v7`); confirming run recorded in `TESTING.md`.
 - `npm run build` (production) succeeds with zero warnings: initial main 311.54 kB JS / styles
   18.26 kB CSS raw; `checkout` and `admin-discounts` compile as lazy chunks.
 - `dotnet list CraveDistrict.sln package --vulnerable --include-transitive`: no vulnerable packages
@@ -191,8 +195,9 @@ accounts/loyalty/order history, split payments/invoices, refresh tokens/logout U
 tracking timeline/live updates, edit/delete for products/categories/users, shared UI primitive
 library, dark-theme palette, real product imagery, concurrent-safe discount redemption, deeper
 Angular unit coverage beyond the 62-test Phase 1 baseline (statements 35.67%), browser E2E/visual
-regression suites, and the remaining manual browser checklist items. CI is configured but its first
-GitHub Actions run has not been observed yet.
+regression suites, and the remaining manual browser checklist items. CI is configured; the first
+run exposed a missing-user-secret issue in the EF check on GitHub runners, fixed in the workflow
+and re-verified on the next push.
 
 ## Next
 Execute Phase 2 — Session & access security in `COMPLETION_PLAN.md`: refresh-token schema and

@@ -1,4 +1,15 @@
 # Changelog
+## 2027-01-02 — CI fix: EF pending-model check on GitHub runners
+- First CI run `53129847185` (on `fb6b77b`): frontend job passed; backend job passed tool restore,
+  build `-warnaserror`, tests and NuGet audit, then failed the EF pending-model check because
+  GitHub runners have no `Jwt:Key` user-secret while the EF design-time host runs `Program.cs`.
+- `.github/workflows/ci.yml`: the EF step now gets step-only throwaway `Jwt__Key` and
+  `ConnectionStrings__Default` env values (no database is opened by `has-pending-model-changes`);
+  actions bumped to current majors (`checkout@v7`, `setup-dotnet@v6`, `setup-node@v7`,
+  `upload-artifact@v7`) to drop the deprecated Node 20 runtime. YAML re-validated with `js-yaml`.
+- Docs updated with the run result and fix (`TESTING.md`, `PROJECT_STATUS.md`, `ARCHITECTURE.md`,
+  `COMPLETION_PLAN.md`, `PROJECT_ROADMAP.md`, `CHANGELOG.md`).
+
 ## 2027-01-01 — Phase 1: quality gates, unit tests & CI baseline
 - Client test harness: added the `@angular/build:unit-test` `test` target in `angular.json`
   (Vitest 5.1.2 runner, happy-dom 21.0.4 DOM environment, `polyfills: []`, `tsconfig.spec.json`),
@@ -28,7 +39,10 @@
   NuGet audit, pending-model check) and `frontend` (Node 26: `npm ci`, `npm run test:ci`,
   `npm run build`, uploads `dist` as the `crave-district-web-dist` artifact) jobs on pushes to
   `master`, pull requests and manual dispatch. YAML validated with `js-yaml` (exit 0); the first
-  GitHub Actions run has not been observed yet.
+  GitHub Actions run `53129847185` passed the frontend job and failed the backend job only at the EF
+  pending-model step (GitHub runners have no `Jwt:Key` user-secret for the EF design-time host) —
+  fixed with step-only throwaway `Jwt__Key`/`ConnectionStrings__Default` env values and bumped
+  action majors (`checkout@v7`, `setup-dotnet@v6`, `setup-node@v7`, `upload-artifact@v7`).
 - Signed-in browser QA (CLI API in Development, Angular dev server, four throwaway QA staff
   accounts created through the API): Admin Discounts create/list/edit with local↔UTC round-trip,
   fixed promo, invalid 150% and duplicate-code server errors, delete confirm dismiss/accept; POS

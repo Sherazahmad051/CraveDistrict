@@ -22,9 +22,9 @@ jobs:
       run:
         working-directory: Server
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
@@ -47,7 +47,12 @@ jobs:
             exit 1
           fi
 
+      # Design-time only: EF builds the API host, which reads Jwt:Key. Runners have no
+      # user-secrets, so supply throwaway values; has-pending-model-changes never opens a DB.
       - name: Check EF Core model has no pending changes
+        env:
+          Jwt__Key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
+          ConnectionStrings__Default: Server=localhost;Database=CraveDistrictDesignTime;Trusted_Connection=True;
         run: >-
           dotnet ef migrations has-pending-model-changes
           --project CraveDistrict.Infrastructure
@@ -62,9 +67,9 @@ jobs:
       run:
         working-directory: Client/crave-district-web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '26'
           cache: npm
@@ -81,7 +86,7 @@ jobs:
 
       - name: Upload web build
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: crave-district-web-dist
           path: Client/crave-district-web/dist
